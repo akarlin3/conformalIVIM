@@ -1,0 +1,17 @@
+:root > * {
+  --md-primary-fg-color: #121b2d;
+  --md-primary-fg-color--light: #1e2d4a;
+  --md-primary-fg-color--dark: #0a0f1a;
+}
+
+[data-md-color-scheme="default"] {
+  --md-typeset-a-color: #3730a3;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-default-bg-color: #0d1422;
+  --md-primary-fg-color: #121b2d;
+  --md-primary-fg-color--light: #243454;
+  --md-primary-fg-color--dark: #080d16;
+  --md-typeset-a-color: #818cf8;
+}

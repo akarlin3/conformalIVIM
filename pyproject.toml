@@ -47,6 +47,10 @@ dependencies = [
 plotting = [
     "matplotlib>=3.5.0",
 ]
+docs = [
+    "mkdocs-material>=9.5",
+    "mkdocstrings[python]>=0.26",
+]
 dev = [
     "pytest>=7.0.0",
     "build>=1.0.0",
@@ -58,8 +62,11 @@ dev = [
 conformal-ivim = "conformal_ivim.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/akarlin3/conformalIVIM"
+Homepage = "https://akarlin3.github.io/conformalIVIM/"
+Documentation = "https://akarlin3.github.io/conformalIVIM/"
 Repository = "https://github.com/akarlin3/conformalIVIM"
+"Live Demo" = "https://demo.averynik.org"
+Benchmarks = "https://github.com/akarlin3/IVIMBench"
 Issues = "https://github.com/akarlin3/conformalIVIM/issues"
 Zenodo = "https://doi.org/10.5281/zenodo.20694662"
 

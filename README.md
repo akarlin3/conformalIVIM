@@ -1,12 +1,15 @@
 # `conformalIVIM` (`conformal-ivim`)
 
 [![CI](https://github.com/akarlin3/conformalIVIM/actions/workflows/ci.yml/badge.svg)](https://github.com/akarlin3/conformalIVIM/actions/workflows/ci.yml)
+[![Docs](https://github.com/akarlin3/conformalIVIM/actions/workflows/docs.yml/badge.svg)](https://akarlin3.github.io/conformalIVIM/)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.20694662.svg)](https://doi.org/10.5281/zenodo.20694662)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/)
 [![Typed: PEP 561](https://img.shields.io/badge/typing-PEP%20561-informational.svg)](src/conformal_ivim/py.typed)
 
 **Distribution-free conformal prediction intervals and label-free deployment monitoring for IVIM diffusion MRI.**
+
+> **Documentation & Live Demo:** [Documentation (`akarlin3.github.io/conformalIVIM`)](https://akarlin3.github.io/conformalIVIM/) · [Interactive Sandbox (`demo.averynik.org`)](https://demo.averynik.org)
 
 `conformal-ivim` provides finite-sample, distribution-free per-voxel uncertainty intervals for intravoxel incoherent motion (IVIM) diffusion-weighted MRI parameters $(D, D^{*}, f)$ alongside a label-free two-sample deployment validity monitor and per-voxel conformal OOD gate that flag observable exchangeability breaks on unlabeled clinical or phantom test batches.
 

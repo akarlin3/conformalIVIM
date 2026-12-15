@@ -1,0 +1,70 @@
+site_name: conformalIVIM
+site_description: Distribution-free conformal prediction intervals and label-free deployment monitoring for IVIM diffusion MRI
+site_author: Avery Karlin
+site_url: https://akarlin3.github.io/conformalIVIM/
+repo_url: https://github.com/akarlin3/conformalIVIM
+repo_name: akarlin3/conformalIVIM
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: amber
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: amber
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+
+extra_css:
+  - stylesheets/extra.css
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
+
+plugins:
+  - search
+  - mkdocstrings:
+      default_handler: python
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: numpy
+            docstring_options:
+              warn_unknown_params: false
+            show_source: false
+            show_root_heading: true
+            show_root_full_path: true
+            members_order: source
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+
+nav:
+  - Home: index.md
+  - Tutorials:
+      - Conformal Intervals for IVIM: tutorials/conformal_intervals.md
+      - Deployment Shift Monitoring: tutorials/deployment_monitor.md
+  - API Reference: api.md
+  - Interactive Sandbox: https://demo.averynik.org

@@ -3,7 +3,9 @@ name: Publish Release & PyPI
 on:
   release:
     types: [published]
-  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
 
 jobs:
   build-and-release:
@@ -20,12 +22,19 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Build sdist and wheel
+      - name: Build and verify sdist and wheel
         run: |
           python -m pip install --upgrade pip build twine
           python -m build
           twine check dist/*
           ls -lh dist/
+
+      - name: Smoke-test built wheel in isolated environment
+        run: |
+          python -m venv /tmp/wheel-smoke
+          /tmp/wheel-smoke/bin/pip install dist/*.whl
+          /tmp/wheel-smoke/bin/python -c "from conformal_ivim import ConformalIVIM, DeploymentValidityMonitor, AdaptiveConformalIVIM, VoxelOODDetector; print('Wheel import OK')"
+          /tmp/wheel-smoke/bin/conformal-ivim --version
 
       - name: Upload built distributions artifact
         uses: actions/upload-artifact@v4
@@ -35,6 +44,8 @@ jobs:
 
       - name: Attach sdist and wheel to GitHub Release
         if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         uses: softprops/action-gh-release@v2
         with:
           files: |
@@ -44,6 +55,7 @@ jobs:
   pypi-publish:
     name: Publish to PyPI via Trusted Publishing
     needs: build-and-release
+    if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -56,6 +68,5 @@ jobs:
 
       - name: Publish package distributions to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
-        continue-on-error: true
         with:
           skip-existing: true

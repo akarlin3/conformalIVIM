@@ -24,3 +24,6 @@ ENV/
 # OS / Editor metadata
 .DS_Store
 *.swp
+
+# Documentation build output
+site/
