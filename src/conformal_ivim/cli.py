@@ -168,7 +168,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     rep_p = sub.add_parser(
         "repeatability-check",
-        help="Run Lethe/Echo scan-rescan repeatability scale check and Reverb counterexample.",
+        help="Run scan-rescan repeatability scale check and precision-coverage counterexample.",
     )
     rep_p.add_argument("--n-voxels", type=int, default=1000, help="Number of synthetic voxels (default: 1000).")
     rep_p.add_argument("--seed", type=int, default=42, help="Deterministic PCG64 seed (default: 42).")
@@ -181,8 +181,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     import json
 
     from conformal_ivim.audit import run_audit
-    from conformal_ivim.lethe_repeatability import (
-        run_reverb_precision_coverage_counterexample,
+    from conformal_ivim.repeatability import (
+        run_precision_coverage_counterexample,
     )
 
     parser = build_parser()
@@ -218,7 +218,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"  {k}: {v}")
         return 0
     if args.command == "repeatability-check":
-        res = run_reverb_precision_coverage_counterexample(
+        res = run_precision_coverage_counterexample(
             n_voxels=args.n_voxels,
             seed=args.seed,
             alpha=args.alpha,
@@ -227,7 +227,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(res, indent=2))
         else:
             print(
-                f"conformal-ivim v{__version__} Lethe/Reverb Repeatability Check "
+                f"conformal-ivim v{__version__} Scan-Rescan Repeatability Check "
                 f"(n={res['n_voxels']}, seed={res['seed']}): "
                 f"truth_cov={res['empirical_truth_coverage']:.3f} vs "
                 f"retest_cov={res['empirical_scan_rescan_coverage']:.3f} "

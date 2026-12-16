@@ -8,11 +8,12 @@ from conformal_ivim import (
     conformal,
     estimators,
     forward,
-    lethe_repeatability,
     metrics,
     monitor,
     online,
     ood,
+    repeatability,
+    volume,
 )
 from conformal_ivim.audit import AuditAttestation, AuditReport, run_audit
 from conformal_ivim.conformal import (
@@ -68,12 +69,6 @@ from conformal_ivim.forward import (
     resolve_clinical_b,
     simulate_ivim_signal,
 )
-from conformal_ivim.lethe_repeatability import (
-    LetheRepeatabilityReport,
-    bca_bootstrap_ci,
-    evaluate_echo_repeatability_scale,
-    run_reverb_precision_coverage_counterexample,
-)
 from conformal_ivim.metrics import (
     conditional_coverage_grid,
     coverage_by_stratum,
@@ -94,6 +89,14 @@ from conformal_ivim.monitor import (
 )
 from conformal_ivim.online import AdaptiveConformalIVIM
 from conformal_ivim.ood import VoxelOODDetector
+from conformal_ivim.repeatability import (
+    RepeatabilityScaleReport,
+    ScanRescanScaleReport,
+    bca_bootstrap_ci,
+    evaluate_scan_rescan_scale,
+    run_precision_coverage_counterexample,
+)
+from conformal_ivim.volume import fit_predict_volume
 
 __version__ = "1.3.0"
 
@@ -108,10 +111,12 @@ __all__ = [
     "VoxelOODDetector",
     "DeploymentValidityMonitor",
     "DeploymentMonitor",
-    "LetheRepeatabilityReport",
+    "RepeatabilityScaleReport",
+    "ScanRescanScaleReport",
     "bca_bootstrap_ci",
-    "evaluate_echo_repeatability_scale",
-    "run_reverb_precision_coverage_counterexample",
+    "evaluate_scan_rescan_scale",
+    "run_precision_coverage_counterexample",
+    "fit_predict_volume",
     "simulate_ivim_signal",
     "compute_crlb",
     "has_ivimbench_phantoms",
@@ -121,7 +126,8 @@ __all__ = [
     "forward",
     "estimators",
     "conformal",
-    "lethe_repeatability",
+    "repeatability",
+    "volume",
     "monitor",
     "online",
     "ood",

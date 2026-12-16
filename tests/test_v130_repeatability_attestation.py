@@ -1,5 +1,5 @@
-"""Deterministic v1.3.0 tests for Lethe scan-rescan repeatability, Reverb counterexample,
-AuditAttestation cryptographic provenance, and optional IVIMBench canonical DRO bridge.
+"""Deterministic v1.3.0 tests for scan-rescan repeatability, precision-coverage counterexample,
+AuditAttestation cryptographic provenance, volumetric prediction, and optional IVIMBench canonical DRO bridge.
 """
 from __future__ import annotations
 
@@ -12,12 +12,13 @@ import pytest
 
 from conformal_ivim import (
     AuditAttestation,
-    LetheRepeatabilityReport,
-    evaluate_echo_repeatability_scale,
+    RepeatabilityScaleReport,
+    evaluate_scan_rescan_scale,
+    fit_predict_volume,
     generate_cohort,
     resolve_clinical_b,
     run_audit,
-    run_reverb_precision_coverage_counterexample,
+    run_precision_coverage_counterexample,
     simulate_ivim_signal,
 )
 from conformal_ivim.cli import main
@@ -117,7 +118,7 @@ def test_generate_cohort_canonical_dro_and_fallback(monkeypatch: pytest.MonkeyPa
     assert c2.params["test"].shape == (16, 3)
 
 
-def test_lethe_echo_repeatability_scale_and_bca_ci() -> None:
+def test_scan_rescan_repeatability_scale_and_bca_ci() -> None:
     rng = np.random.Generator(np.random.PCG64(42))
     n = 320
     theta_true = rng.uniform(0.7e-3, 2.0e-3, size=(n, 3))
@@ -127,11 +128,12 @@ def test_lethe_echo_repeatability_scale_and_bca_ci() -> None:
     lo = scan1 - 1.645 * local_scale
     hi = scan1 + 1.645 * local_scale
 
-    rep1 = evaluate_echo_repeatability_scale((lo, hi), scan1, scan2, seed=42, n_boot=250)
-    rep2 = evaluate_echo_repeatability_scale({"lower": lo, "upper": hi}, scan1, scan2, seed=42, n_boot=250)
+    rep1 = evaluate_scan_rescan_scale((lo, hi), scan1, scan2, seed=42, n_boot=250)
+    rep2 = evaluate_scan_rescan_scale({"lower": lo, "upper": hi}, scan1, scan2, seed=42, n_boot=250)
+    rep3 = evaluate_scan_rescan_scale(scan1, scan2, (lo, hi), seed=42, n_boot=250)
 
-    assert isinstance(rep1, LetheRepeatabilityReport)
-    assert rep1.to_dict() == rep2.to_dict()
+    assert isinstance(rep1, RepeatabilityScaleReport)
+    assert rep1.to_dict() == rep2.to_dict() == rep3.to_dict()
     assert 0.65 <= rep1.repeatability_coverage <= 0.85
     ci_lo, ci_hi = rep1.repeatability_coverage_bca_ci
     assert ci_lo <= rep1.repeatability_coverage <= ci_hi
@@ -140,8 +142,8 @@ def test_lethe_echo_repeatability_scale_and_bca_ci() -> None:
     assert set(rep1.per_parameter.keys()) == {"D", "Dstar", "f"}
 
 
-def test_reverb_precision_coverage_counterexample_and_cli(capsys: pytest.CaptureFixture[str]) -> None:
-    res = run_reverb_precision_coverage_counterexample(n_voxels=1000, seed=42)
+def test_precision_coverage_counterexample_and_cli(capsys: pytest.CaptureFixture[str]) -> None:
+    res = run_precision_coverage_counterexample(n_voxels=1000, seed=42)
     assert res["counterexample_verified"] is True
     assert res["empirical_truth_coverage"] >= 0.86
     assert res["repeatability_coverage_deficit"] >= 0.08
@@ -151,4 +153,18 @@ def test_reverb_precision_coverage_counterexample_and_cli(capsys: pytest.Capture
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["counterexample_verified"] is True
-    assert "lethe_report" in payload
+    assert "repeatability_report" in payload
+
+
+def test_fit_predict_volume_numpy_masked() -> None:
+    b = np.array([0.0, 20.0, 50.0, 150.0, 400.0, 800.0])
+    sig_1d = simulate_ivim_signal(b, D=1.1e-3, Dstar=30.0e-3, f=0.18, snr=40.0, seed=7)
+    dwi = np.broadcast_to(sig_1d, (3, 3, 2, b.size)).copy()
+    mask = np.ones((3, 3, 2), dtype=bool)
+    mask[0, 0, 0] = False
+
+    out = fit_predict_volume(dwi, bvals=b, mask=mask, method="cqr", alpha=0.10, n_train=80, n_cal=80, seed=42)
+    assert out["D"].shape == (3, 3, 2)
+    assert np.isnan(out["D"][0, 0, 0])
+    assert out["n_voxels_fitted"] == 17
+    assert np.all(out["upper"][mask] >= out["lower"][mask])

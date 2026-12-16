@@ -1,11 +1,11 @@
-"""Lethe / Echo scan-rescan repeatability scale diagnostics & Reverb precision-vs-coverage counterexample.
+"""Scan-rescan repeatability scale diagnostics & precision-vs-coverage counterexample.
 
 Implements:
-- ``evaluate_echo_repeatability_scale``: evaluates test-retest repeatability coverage,
+- ``evaluate_scan_rescan_scale``: evaluates test-retest repeatability coverage,
   standardized residual scale ratio :math:`\\sigma_{\\text{repeat}} / \\text{width}_{\\text{conformal}}`,
   Spearman rank correlation between local conformal interval width and empirical
   scan-rescan error, and bias-corrected and accelerated (BCa) bootstrap 95% CIs.
-- ``run_reverb_precision_coverage_counterexample``: constructive synthetic & analytical
+- ``run_precision_coverage_counterexample``: constructive synthetic & analytical
   proof demonstrating how conformal intervals achieve exact :math:`1 - \\alpha`
   ground-truth coverage while systematically under-covering scan-rescan repeatability.
 
@@ -24,10 +24,11 @@ from conformal_ivim.conformal import split_conformal
 from conformal_ivim.forward import CLINICAL_B, simulate_ivim_signal
 
 __all__ = [
-    "LetheRepeatabilityReport",
+    "RepeatabilityScaleReport",
+    "ScanRescanScaleReport",
     "bca_bootstrap_ci",
-    "evaluate_echo_repeatability_scale",
-    "run_reverb_precision_coverage_counterexample",
+    "evaluate_scan_rescan_scale",
+    "run_precision_coverage_counterexample",
 ]
 
 
@@ -106,11 +107,35 @@ def bca_bootstrap_ci(
     return theta_hat, float(ci_lo), float(ci_hi)
 
 
+def _is_interval_container(obj: Any, *, other1: Any = None, other2: Any = None) -> bool:
+    if isinstance(obj, Mapping):
+        return "lower" in obj and "upper" in obj
+    if isinstance(obj, tuple) and len(obj) == 2:
+        return True
+    arr = np.asarray(obj)
+    if arr.ndim == 3 and arr.shape[-1] == 2:
+        return True
+    if arr.ndim == 2 and arr.shape[1] == 2 and other1 is not None and other2 is not None:
+        a1 = np.asarray(other1)
+        a2 = np.asarray(other2)
+        if a1.ndim == 1 and a2.ndim == 1 and a1.shape == a2.shape and a1.shape[0] == arr.shape[0]:
+            return True
+    return False
+
+
 def _unpack_intervals_and_params(
-    intervals_scan1: Any,
-    params_scan1: Any,
-    params_scan2: Any,
+    arg1: Any,
+    arg2: Any,
+    arg3: Any,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    # Support both (intervals_scan1, params_scan1, params_scan2) and (params_scan1, params_scan2, intervals_scan1).
+    if _is_interval_container(arg1, other1=arg2, other2=arg3):
+        intervals_scan1, params_scan1, params_scan2 = arg1, arg2, arg3
+    elif _is_interval_container(arg3, other1=arg1, other2=arg2):
+        params_scan1, params_scan2, intervals_scan1 = arg1, arg2, arg3
+    else:
+        intervals_scan1, params_scan1, params_scan2 = arg1, arg2, arg3
+
     p1 = np.asarray(params_scan1, dtype=np.float64)
     p2 = np.asarray(params_scan2, dtype=np.float64)
     if p1.shape != p2.shape:
@@ -151,8 +176,8 @@ def _unpack_intervals_and_params(
 
 
 @dataclass(frozen=True)
-class LetheRepeatabilityReport(Mapping[str, Any]):
-    """Immutable Lethe / Echo scan-rescan repeatability scale diagnostic report."""
+class RepeatabilityScaleReport(Mapping[str, Any]):
+    """Immutable scan-rescan repeatability scale diagnostic report."""
 
     n_voxels: int
     n_parameters: int
@@ -202,7 +227,10 @@ class LetheRepeatabilityReport(Mapping[str, Any]):
         return len(self.to_dict())
 
 
-def evaluate_echo_repeatability_scale(
+ScanRescanScaleReport = RepeatabilityScaleReport
+
+
+def evaluate_scan_rescan_scale(
     intervals_scan1: Any,
     params_scan1: Any,
     params_scan2: Any,
@@ -211,8 +239,12 @@ def evaluate_echo_repeatability_scale(
     alpha: float = 0.10,
     n_boot: int = 500,
     param_names: Sequence[str] | None = None,
-) -> LetheRepeatabilityReport:
-    """Evaluate scan-rescan repeatability coverage, scale ratio, Spearman correlation, and BCa 95% CIs."""
+) -> RepeatabilityScaleReport:
+    """Evaluate scan-rescan repeatability coverage, scale ratio, Spearman correlation, and BCa 95% CIs.
+
+    Accepts either ``(intervals_scan1, params_scan1, params_scan2)`` or
+    ``(params_scan1, params_scan2, intervals_scan1)`` for ergonomic compatibility.
+    """
     lo, hi, p1, p2 = _unpack_intervals_and_params(intervals_scan1, params_scan1, params_scan2)
     n_vox, n_par = p1.shape
     if n_vox < 2:
@@ -300,7 +332,7 @@ def evaluate_echo_repeatability_scale(
             float(np.mean([per_param[nm]["sigma_repeat_over_width_bca_ci"][1] for nm in names])),
         )
 
-    return LetheRepeatabilityReport(
+    return RepeatabilityScaleReport(
         n_voxels=n_vox,
         n_parameters=n_par,
         seed=seed_int,
@@ -340,7 +372,7 @@ def _fast_segmented_df_fit(signals: np.ndarray, b: np.ndarray) -> np.ndarray:
     return np.column_stack([d_hat, ds_hat, f_hat])
 
 
-def run_reverb_precision_coverage_counterexample(
+def run_precision_coverage_counterexample(
     n_voxels: int = 1000,
     seed: int = 42,
     *,
@@ -386,7 +418,7 @@ def run_reverb_precision_coverage_counterexample(
     lo_d, hi_d, q_d = split_conformal(hat_cal[:, 0], y_cal[:, 0], hat_scan1[:, 0], float(alpha))
     truth_cov_d = float(np.mean((y_te[:, 0] >= lo_d) & (y_te[:, 0] <= hi_d)))
 
-    lethe_rep = evaluate_echo_repeatability_scale(
+    rep_report = evaluate_scan_rescan_scale(
         (lo_d, hi_d),
         hat_scan1[:, 0],
         hat_scan2[:, 0],
@@ -395,7 +427,7 @@ def run_reverb_precision_coverage_counterexample(
         n_boot=300,
         param_names=("D",),
     )
-    retest_cov_d = float(lethe_rep.repeatability_coverage)
+    retest_cov_d = float(rep_report.repeatability_coverage)
     z_crit = float(norm.ppf(1.0 - float(alpha) / 2.0))
     theoretical_gaussian_retest_cov = float(2.0 * norm.cdf(z_crit / np.sqrt(2.0)) - 1.0)
 
@@ -412,5 +444,5 @@ def run_reverb_precision_coverage_counterexample(
         "counterexample_verified": bool(
             (truth_cov_d >= 1.0 - float(alpha) - 0.04) and (truth_cov_d - retest_cov_d >= 0.08)
         ),
-        "lethe_report": lethe_rep.to_dict(),
+        "repeatability_report": rep_report.to_dict(),
     }

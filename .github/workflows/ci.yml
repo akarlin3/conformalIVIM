@@ -10,6 +10,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   test-and-build:
     name: Python ${{ matrix.python-version }} (ubuntu-latest)
@@ -27,11 +30,12 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+          cache: "pip"
 
-      - name: Upgrade pip and install dependencies
+      - name: Install conformal-ivim and test/build dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install build pytest
+          pip install build twine pytest
           pip install -e .
 
       - name: Run test suite
@@ -40,10 +44,9 @@ jobs:
       - name: Run CLI smoke-test demo
         run: conformal-ivim demo
 
-      - name: Verify wheel and sdist builds
+      - name: Build and verify sdist & wheel
         run: |
           python -m build
-          ls -lh dist/
-          test -n "$(ls dist/*.whl)"
-          test -n "$(ls dist/*.tar.gz)"
+          twine check dist/*
+          ls -lh dist/*.whl dist/*.tar.gz
           python -m zipfile -l dist/*.whl | grep "conformal_ivim/py.typed"

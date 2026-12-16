@@ -30,7 +30,11 @@
 
 ## Scan-Rescan Repeatability Diagnostics
 
-::: conformal_ivim.lethe_repeatability
+::: conformal_ivim.repeatability
+
+## Volumetric Fitting
+
+::: conformal_ivim.volume
 
 ## Audit Contract
 

@@ -2,7 +2,7 @@
 
 ## 1. Label-Free Two-Sample Cohort Shift Monitoring
 
-<!-- AUTHOR PROSE: Introduce exchangeability assumptions in clinical DWI deployment and explain how Family 1 (9-feature summary Mahalanobis & Hotelling T^2) and Family 2 (standardized bi-exponential NLLS residuals) detect observable SNR, covariate, and multi-compartment shifts at controlled FPR without ground-truth parameter labels. -->
+Conformal coverage guarantees hold when calibration and deployment batches are exchangeable. In clinical diffusion MRI, scanner drift, SNR drops, or multi-compartment signal departures can break exchangeability when no reference parameter labels are available. `DeploymentValidityMonitor` combines a 9-feature observable Mahalanobis / Hotelling $T^2$ batch test with standardized bi-exponential NLLS residual norms at controlled false-positive rate $\alpha_{\text{monitor}}$.
 
 ```python
 import numpy as np
@@ -47,7 +47,7 @@ for label, X_batch in (
 
 ## 2. Covariate-Shift Importance Reweighting & Per-Voxel OOD Gating
 
-<!-- AUTHOR PROSE: Contrast batch-level covariate-shift reweighting (estimate_importance_weights) against localized per-voxel conformal OOD p-values and conservative interval widening (VoxelOODDetector). -->
+Under covariate shift across observable features $P(X)$, likelihood-ratio importance weights (`estimate_importance_weights`) reweight calibration residuals at inference time, whereas `VoxelOODDetector` computes per-voxel conformal $p$-values and raises a scan-level repeat flag when corrupted or out-of-distribution voxels exceed expected false-discovery bounds.
 
 ```python
 import numpy as np

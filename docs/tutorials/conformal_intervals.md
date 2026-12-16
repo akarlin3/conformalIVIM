@@ -2,7 +2,7 @@
 
 ## 1. 1D Single-Echo Split-Conformal & CQR Calibration
 
-<!-- AUTHOR PROSE: Explain finite-sample marginal coverage guarantees under exchangeability, why CQR sharpens intervals across heterogeneous SNR and signal curvature compared with global split-conformal radii, and why 1D single-echo decay curves exhibit conditional under-coverage in the high-D* stratum. -->
+Under exchangeability between calibration and deployment draws, finite-sample conformal prediction guarantees $(1 - \alpha)$ marginal coverage without parametric noise assumptions. Because pseudo-diffusion uncertainty scales sharply with local SNR and curve attenuation, Conformalized Quantile Regression (CQR) adapts interval widths per voxel relative to a single global split-conformal radius; however, 1D single-echo decay curves still suffer conditional under-coverage in the high-$D^*$ stratum where microvascular decay occurs largely before the first nonzero $b$-value.
 
 ```python
 import numpy as np
@@ -55,7 +55,7 @@ for name, lo, hi in (("Split-NLLS", lo_sp, hi_sp), ("CQR", lo_cqr, hi_cqr)):
 
 ## 2. 2D Multi-Echo $(b, \mathrm{TE})$ Rescue
 
-<!-- AUTHOR PROSE: Explain how joint 2D (b, TE) diffusion-relaxometry leverages differential transverse relaxation (T2_blood vs. T2_tissue) to condition the Fisher information matrix at high D* and rescue high-D* interval sharpness and conditional coverage. -->
+Pairing $b$-values across multiple echo times $\mathrm{TE}$ exploits transverse relaxation contrast between microvascular blood ($T_{2,\text{blood}} \approx 150\text{ ms}$) and parenchymal tissue ($T_{2,\text{tissue}} \approx 50\text{ ms}$) to condition the Fisher information matrix at high $D^*$, reducing the Cramér–Rao lower bound and restoring high-$D^*$ conditional coverage and interval sharpness.
 
 ```python
 import numpy as np

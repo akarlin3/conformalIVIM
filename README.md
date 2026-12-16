@@ -1,55 +1,59 @@
 # `conformalIVIM` (`conformal-ivim`)
 
+[![PyPI version](https://img.shields.io/pypi/v/conformal-ivim.svg)](https://pypi.org/project/conformal-ivim/)
+[![Python 3.10 | 3.11 | 3.12](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue.svg)](https://www.python.org/)
 [![CI](https://github.com/akarlin3/conformalIVIM/actions/workflows/ci.yml/badge.svg)](https://github.com/akarlin3/conformalIVIM/actions/workflows/ci.yml)
-[![Docs](https://github.com/akarlin3/conformalIVIM/actions/workflows/docs.yml/badge.svg)](https://akarlin3.github.io/conformalIVIM/)
+[![Docs](https://img.shields.io/badge/docs-IVIMBench%20Hub-indigo.svg)](https://akarlin3.github.io/IVIMBench/)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.20694662.svg)](https://doi.org/10.5281/zenodo.20694662)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/)
 [![Typed: PEP 561](https://img.shields.io/badge/typing-PEP%20561-informational.svg)](src/conformal_ivim/py.typed)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-demo.averynik.org-amber.svg)](https://demo.averynik.org/?mod=ivim)
 
 **Distribution-free conformal prediction intervals and label-free deployment monitoring for IVIM diffusion MRI.**
 
-> **Documentation & Live Demo:** [Documentation (`akarlin3.github.io/conformalIVIM`)](https://akarlin3.github.io/conformalIVIM/) · [Interactive Sandbox (`demo.averynik.org`)](https://demo.averynik.org)
+> **Unified Docs & Interactive Demo:** [Unified IVIM Documentation (`akarlin3.github.io/IVIMBench`)](https://akarlin3.github.io/IVIMBench/) · [Interactive Explorer (`demo.averynik.org/?mod=ivim`)](https://demo.averynik.org/?mod=ivim)  
+> **Scenario Presets:** [Healthy Liver](https://demo.averynik.org/?mod=ivim&scenario=healthy_liver) · [High-$D^*$ Wall](https://demo.averynik.org/?mod=ivim&scenario=high_dstar_wall) · [2D Multi-Echo Rescue](https://demo.averynik.org/?mod=ivim&scenario=multi_echo_rescue)
 
 `conformal-ivim` provides finite-sample, distribution-free per-voxel uncertainty intervals for intravoxel incoherent motion (IVIM) diffusion-weighted MRI parameters $(D, D^{*}, f)$ alongside a label-free two-sample deployment validity monitor and per-voxel conformal OOD gate that flag observable exchangeability breaks on unlabeled clinical or phantom test batches.
 
 ---
 
-## AveryCorp Scientific Suites Architecture
+## Ecosystem Architecture (`Diagnose -> Calibrate -> Benchmark`)
 
-`conformalIVIM` is **Stage 2** of the **AveryCorp Open Scientific Software Ecosystem**, sharing a standardized `AuditReport` diagnostic schema (`conformal-ivim audit --json` / `run_audit()`) across two non-overlapping suites:
-
-- **Suite I: Clinical Quantitative-MRI Trust Spine (`Diagnose -> Calibrate -> Benchmark`)**
-  - [`sextantIVIM`](https://github.com/akarlin3/sextantIVIM) (Stage 1): Forward NLLS fitting, Fisher CRLB & assumption-free $D^*$ boundary-railing gate ->
-  - **[`conformalIVIM`](https://github.com/akarlin3/conformalIVIM) (Stage 2 — *This Package*)**: Split/CQR/Mondrian/ACI finite-sample conformal calibration, cohort shift & voxel OOD gate ->
-  - [`IVIMBench`](https://github.com/akarlin3/IVIMBench) (Stage 3): Canonical DRO phantoms, clean-room Gnomon/Caliper rulers & closed-loop adaptive RT benchmark.
-- **Suite II: Scientific Identifiability & Null-Audit Suite**
-  - [`weakSINDY`](https://github.com/akarlin3/weakSINDY) (Dynamical & Fractional PDEs) · [`chimeraAnneal`](https://github.com/akarlin3/chimeraAnneal) (Metastable Oscillator Survival) · [`proteusMine`](https://github.com/akarlin3/proteusMine) (Structural Bioinformatics TOST Auditing).
+- **Stage 1 — [`sextantIVIM` (`sextant-ivim`)](https://github.com/akarlin3/sextantIVIM):** Bounded NLLS fitting, analytical CRLBs, and $D^*$ boundary-railing diagnostics.
+- **Stage 2 — [`conformalIVIM` (`conformal-ivim`)](https://github.com/akarlin3/conformalIVIM) (*This Package*):** Split/CQR/Mondrian/ACI finite-sample conformal calibration, cohort shift monitoring, and voxel OOD gating.
+- **Stage 3 — [`IVIMBench` (`ivimbench`)](https://github.com/akarlin3/IVIMBench):** OSIPI/DRO phantoms, standardized benchmarking, acquisition design, and closed-loop RT simulation.
 
 ---
 
-## Installation
+## 60-Second Installation & Quickstart
 
 ```bash
-pip install git+https://github.com/akarlin3/conformalIVIM.git
-# Or via PyPI once registered:
 pip install conformal-ivim
 ```
 
-For an editable install from source with optional plotting and development extras, plus a `<5s` synthetic CLI verification table covering Split-Conformal, CQR, Mondrian, and two-sample shift monitoring:
+For an editable install from source with optional plotting, volumetric NIfTI I/O, and development extras:
 
 ```bash
 git clone https://github.com/akarlin3/conformalIVIM.git
 cd conformalIVIM
-pip install -e ".[plotting,dev]"
+pip install -e ".[plotting,io,dev]"
 conformal-ivim demo
 ```
 
-## 3-Line Quickstart
+```python
+from conformal_ivim import ConformalIVIM, DeploymentValidityMonitor, generate_cohort
 
-```bash
-pip install git+https://github.com/akarlin3/conformalIVIM.git
-python -c "from conformal_ivim import ConformalIVIM, generate_cohort; c = generate_cohort(400, 400, 200); m = ConformalIVIM(method='cqr', alpha=0.10).fit_calibrate(c.signals['train'], c.params['train'], c.signals['cal'], c.params['cal']); lo, hi = m.predict_interval(c.signals['test']); print('90% interval shapes:', lo.shape, hi.shape)"
+cohort = generate_cohort(n_train=300, n_cal=250, n_test=200, seed=42)
+model = ConformalIVIM(method="cqr", alpha=0.10, b=cohort.b, random_state=42)
+model.fit_calibrate(
+    cohort.signals["train"], cohort.params["train"], cohort.signals["cal"], cohort.params["cal"]
+)
+lo, hi = model.predict_interval(cohort.signals["test"])
+
+mon = DeploymentValidityMonitor(fpr=0.05, seed=42).fit_signals(cohort.signals["cal"], b=cohort.b)
+shift = mon.evaluate_signals(cohort.signals["test"])
+print(f"90% intervals: {lo.shape} .. {hi.shape} | Deployment shift fires={shift['fires']}")
 ```
 
 ---
@@ -187,14 +191,20 @@ Longitudinal diffusion MRI studies—such as fractionated adaptive radiotherapy 
 - **Label-Free Shift Coupling (`update_from_shift_score`)**: Couples directly to `DeploymentValidityMonitor` so intervals widen conservatively when observable Mahalanobis or bi-exponential residual drift increases between fractions before reference labels arrive.
 
 ```python
-from conformal_ivim import AdaptiveConformalIVIM
+from conformal_ivim import AdaptiveConformalIVIM, generate_cohort
 
-online_cp = AdaptiveConformalIVIM(method="conformal_pid", alpha=0.10, gamma=0.08)
-online_cp.fit_calibrate(X_train, Y_train, X_cal, Y_cal)
+cohort = generate_cohort(n_train=200, n_cal=150, n_test=120, seed=42)
+X_tr, Y_tr = cohort.signals["train"], cohort.params["train"]
+X_cal, Y_cal = cohort.signals["cal"], cohort.params["cal"]
+X_te, Y_te = cohort.signals["test"], cohort.params["test"]
 
-# Update from unlabeled fraction drift before labels arrive, or run full labeled/mixed session:
-online_cp.update_from_shift_score(X_shifted)
-lo_t, hi_t = online_cp.predict_interval(X_shifted)
+online_cp = AdaptiveConformalIVIM(method="conformal_pid", alpha=0.10, gamma=0.08, b=cohort.b)
+online_cp.fit(X_tr, Y_tr).calibrate(X_cal, Y_cal)
+
+# Update from unlabeled fraction drift or labeled session feedback:
+step = online_cp.update(X_te[:40], Y_te[:40])
+lo_t, hi_t = online_cp.predict_interval(X_te[40:])
+print(f"Fraction coverage={step['coverage_t']} | next intervals={lo_t.shape}")
 ```
 
 ---
@@ -204,15 +214,19 @@ lo_t, hi_t = online_cp.predict_interval(X_shifted)
 Complementing the cohort-level `DeploymentValidityMonitor`, `VoxelOODDetector` (`conformal_ivim.ood`) flags localized corrupted voxels (necrotic cavities, motion/RF spikes, susceptibility dropouts) by combining:
 1. Signal-space bi-exponential projection residuals,
 2. Physical monotonicity and positivity violations across increasing $b$-values, and
-3. Local $k$-NN (`cKDTree`) and regularized Mahalanobis leverage in the 9-feature observable summary space.
+3. Local $k$-NN (`cKDTree`) and regularized Mahalanobis distance in the 9-feature observable summary space.
 
 Each test voxel receives an exact finite-sample conformal p-value $p_{\mathrm{OOD}, i} = (1 + \sum_{j=1}^{n_{\text{cal}}} \mathbf{1}\{T_{\text{cal}, j} \ge T_{\text{test}, i}\}) / (n_{\text{cal}} + 1)$, a boolean `ood_mask`, a scan-level `repeat_scan` alert, and conservatively widened interval guarantees (`adjusted_intervals`).
 
 ```python
-from conformal_ivim import VoxelOODDetector
+from conformal_ivim import ConformalIVIM, VoxelOODDetector, generate_cohort
 
-ood = VoxelOODDetector(alpha_ood=0.05).fit(X_cal)
-det = ood.detect(X_test, conformal_model=cqr_ivim)
+cohort = generate_cohort(n_train=200, n_cal=150, n_test=120, seed=42)
+cqr_ivim = ConformalIVIM(method="cqr", alpha=0.10, b=cohort.b, random_state=0).fit_calibrate(
+    cohort.signals["train"], cohort.params["train"], cohort.signals["cal"], cohort.params["cal"]
+)
+ood = VoxelOODDetector(alpha_ood=0.05, b=cohort.b).fit(cohort.signals["cal"])
+det = ood.detect(cohort.signals["test"], conformal_model=cqr_ivim)
 print("Flagged OOD fraction:", det["ood_fraction"], "| Repeat scan:", det["repeat_scan"])
 ```
 
