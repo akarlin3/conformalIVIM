@@ -310,10 +310,11 @@ class DeploymentValidityMonitor:
             stat = float(np.mean(tsc))
             bstats = self._two_sample_batch_stats(idsc, tsc, two_sided=False)
             thr = bstats["thr_boot"] if self.null_subsample is None else fixed_thr
+            has_nonfinite = not np.isfinite(stat) or not np.all(np.isfinite(tsc))
             out[fam] = {
                 "stat": stat,
                 "threshold": thr,
-                "fires": bool(stat > thr),
+                "fires": bool(has_nonfinite or stat > thr),
                 "auc": _safe_auc(idsc, tsc),
                 "score_test": tsc,
                 "thr_boot": bstats["thr_boot"],

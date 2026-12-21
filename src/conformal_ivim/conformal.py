@@ -146,6 +146,7 @@ def weighted_conformal_quantile(
 ) -> float:
     """Test-point-augmented weighted conformal quantile (Tibshirani et al., 2019)."""
     scores = np.asarray(scores, dtype=float)
+    scores = np.where(np.isnan(scores), np.inf, scores)
     weights = np.asarray(weights, dtype=float)
     if self_weight is None:
         self_weight = float(weights.max()) if weights.size else 1.0
@@ -166,6 +167,7 @@ def weighted_split_conformal(
 ) -> np.ndarray:
     """Vectorized covariate-shift weighted split conformal radii (Tibshirani et al., 2019)."""
     cal_scores = np.asarray(cal_scores, dtype=float)
+    cal_scores = np.where(np.isnan(cal_scores), np.inf, cal_scores)
     w_cal = np.asarray(w_cal, dtype=float)
     w_test = np.asarray(w_test, dtype=float)
     order = np.argsort(cal_scores, kind="mergesort")
