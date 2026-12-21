@@ -148,12 +148,16 @@ def weighted_conformal_quantile(
     scores = np.asarray(scores, dtype=float)
     scores = np.where(np.isnan(scores), np.inf, scores)
     weights = np.asarray(weights, dtype=float)
+    if not np.all(np.isfinite(weights)):
+        return np.inf
     if self_weight is None:
         self_weight = float(weights.max()) if weights.size else 1.0
+    if not np.isfinite(self_weight):
+        return np.inf
     order = np.argsort(scores, kind="mergesort")
     s_sorted = scores[order]
     total = float(weights.sum()) + float(self_weight)
-    if total <= 0:
+    if not np.isfinite(total) or total <= 0:
         return np.inf
     cum = np.cumsum(weights[order]) / total
     idx = int(np.searchsorted(cum, 1.0 - float(alpha), side="left"))
@@ -170,6 +174,8 @@ def weighted_split_conformal(
     cal_scores = np.where(np.isnan(cal_scores), np.inf, cal_scores)
     w_cal = np.asarray(w_cal, dtype=float)
     w_test = np.asarray(w_test, dtype=float)
+    if not np.all(np.isfinite(w_cal)):
+        return np.full(w_test.shape[0], np.inf, dtype=float)
     order = np.argsort(cal_scores, kind="mergesort")
     s_sorted = cal_scores[order]
     cumw = np.cumsum(w_cal[order])
@@ -254,7 +260,8 @@ def aci_conformal(
         alpha_trace[t] = alpha_t
         q_t = conformal_quantile(cal_scores, alpha_t)
         if not np.isfinite(q_t):
-            q_t = float(np.max(cal_scores)) if cal_scores.size else 0.0
+            finite_cal = cal_scores[np.isfinite(cal_scores)]
+            q_t = float(np.max(finite_cal)) if finite_cal.size else np.inf
         lo[t] = s_pred[t] - q_t
         hi[t] = s_pred[t] + q_t
         err_t = 1.0 if (s_true[t] < lo[t] or s_true[t] > hi[t]) else 0.0
