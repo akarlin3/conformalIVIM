@@ -463,10 +463,16 @@ class VoxelOODDetector:
                     lo[mask, j] = np.minimum(lo[mask, j], b_lo)
                     hi[mask, j] = np.maximum(hi[mask, j], b_hi)
             elif self.ood_action == "inflate":
-                mid = 0.5 * (lo[mask] + hi[mask])
-                half = 0.5 * (hi[mask] - lo[mask]) * self.inflate_factor
-                lo[mask] = mid - half
-                hi[mask] = mid + half
+                lo_m = lo[mask]
+                hi_m = hi[mask]
+                fin = np.isfinite(lo_m) & np.isfinite(hi_m)
+                if np.any(fin):
+                    mid = 0.5 * (lo_m[fin] + hi_m[fin])
+                    half = 0.5 * (hi_m[fin] - lo_m[fin]) * self.inflate_factor
+                    lo_m[fin] = mid - half
+                    hi_m[fin] = mid + half
+                    lo[mask] = lo_m
+                    hi[mask] = hi_m
             else:  # "abstain"
                 lo[mask] = -np.inf
                 hi[mask] = np.inf

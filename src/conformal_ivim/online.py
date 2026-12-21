@@ -178,15 +178,32 @@ class AdaptiveConformalIVIM:
 
     def _refresh_score_scales(self, scores_pool: np.ndarray) -> None:
         P = self.n_outputs_
+        prev_scales = getattr(self, "score_scales_", None)
+        prev_max = getattr(self, "max_cal_scores_", None)
         scales = np.empty(P, dtype=float)
         max_scores = np.empty(P, dtype=float)
         for j in range(P):
-            sc = np.asarray(scores_pool[:, j], dtype=float)
+            sc_raw = np.asarray(scores_pool[:, j], dtype=float)
+            sc = sc_raw[np.isfinite(sc_raw)]
+            if sc.size == 0:
+                scales[j] = (
+                    float(prev_scales[j])
+                    if prev_scales is not None and np.isfinite(prev_scales[j])
+                    else 1e-8
+                )
+                max_scores[j] = (
+                    float(prev_max[j])
+                    if prev_max is not None and np.isfinite(prev_max[j])
+                    else 1.0
+                )
+                continue
             q75, q25 = np.percentile(sc, [75.0, 25.0])
             iqr = float(q75 - q25)
             sd = float(np.std(sc))
-            scales[j] = max(iqr, sd, abs(float(self.base_quantiles_[j])) * 0.25, 1e-8)
-            max_scores[j] = float(np.max(sc)) if sc.size > 0 else 1.0
+            base_q = float(self.base_quantiles_[j])
+            base_term = abs(base_q) * 0.25 if np.isfinite(base_q) else 0.0
+            scales[j] = max(iqr, sd, base_term, 1e-8)
+            max_scores[j] = float(np.max(sc))
         self.score_scales_ = scales
         self.max_cal_scores_ = max_scores
 
@@ -209,8 +226,13 @@ class AdaptiveConformalIVIM:
         # PID state variables (Angelopoulos, Candes & Tibshirani, 2023)
         self.cum_error_ = np.zeros(P, dtype=float)
         self.n_error_steps_ = 0
-        self.ema_score_q_ = self.base_quantiles_.copy()
-        self.prev_score_q_ = self.base_quantiles_.copy()
+        finite_base = np.where(
+            np.isfinite(self.base_quantiles_),
+            self.base_quantiles_,
+            np.where(np.isfinite(self.max_cal_scores_), self.max_cal_scores_, 0.0),
+        )
+        self.ema_score_q_ = finite_base.copy()
+        self.prev_score_q_ = finite_base.copy()
         self.ema_score_trend_ = np.zeros(P, dtype=float)
         self.prop_offset_ = np.zeros(P, dtype=float)
         self.shift_offset_ = np.zeros(P, dtype=float)

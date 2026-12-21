@@ -45,6 +45,7 @@ def conformal_quantile(scores, alpha: float) -> float:
     When ``k > n`` (calibration set too small for ``alpha``), returns ``np.inf``.
     """
     scores_arr = np.asarray(scores, dtype=float).ravel()
+    scores_arr = np.where(np.isnan(scores_arr), np.inf, scores_arr)
     n = scores_arr.size
     if n == 0:
         return np.inf
