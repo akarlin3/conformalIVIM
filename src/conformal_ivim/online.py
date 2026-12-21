@@ -214,7 +214,13 @@ class AdaptiveConformalIVIM:
         self._squeeze_1d_ = bool(getattr(conf, "_squeeze_1d_", False))
         self.fraction_ = 0
         self.alpha_t_ = np.full(P, self.alpha, dtype=float)
-        self.base_quantiles_ = np.asarray(conf.quantiles_, dtype=float).copy()
+        if abs(self.alpha - conf.alpha) >= 1e-12 and hasattr(conf, "scores_"):
+            self.base_quantiles_ = np.array(
+                [conformal_quantile(conf.scores_[:, j], self.alpha) for j in range(P)],
+                dtype=float,
+            )
+        else:
+            self.base_quantiles_ = np.asarray(conf.quantiles_, dtype=float).copy()
         self.quantiles_t_ = self.base_quantiles_.copy()
 
         init_scores = np.asarray(conf.scores_, dtype=float).copy()
@@ -333,7 +339,7 @@ class AdaptiveConformalIVIM:
         if conf.method_ == "split":
             pred = conf._predict_base_point(X_batch)
             return np.abs(Y_arr - pred)
-        lo, hi = conf._predict_base_quantiles(X_batch, self.alpha)
+        lo, hi = conf._predict_base_quantiles(X_batch, conf.alpha)
         return np.maximum(lo - Y_arr, Y_arr - hi)
 
     def predict_interval(
@@ -356,7 +362,7 @@ class AdaptiveConformalIVIM:
             lower = test_pred - q_used[None, :]
             upper = test_pred + q_used[None, :]
         else:
-            test_lo, test_hi = conf._predict_base_quantiles(X_test, self.alpha)
+            test_lo, test_hi = conf._predict_base_quantiles(X_test, conf.alpha)
             if conf.method_ == "cqr":
                 lower = test_lo - q_used[None, :]
                 upper = test_hi + q_used[None, :]
@@ -591,36 +597,63 @@ class AdaptiveConformalIVIM:
             # Compute batch effect-size drift relative to calibration distribution
             if "score_test" in maha_info and hasattr(self, "monitor_") and self.monitor_ is not None:
                 cal_m = self.monitor_.cal_maha_
-                maha_excess = max(
-                    0.0,
-                    (float(maha_info["stat"]) - float(np.mean(cal_m)))
-                    / (float(np.std(cal_m)) + 1e-12),
-                )
+                stat_m_raw = float(maha_info["stat"])
+                if not (np.isfinite(stat_m_raw) and np.all(np.isfinite(cal_m))):
+                    maha_excess = float("inf")
+                else:
+                    maha_excess = max(
+                        0.0,
+                        (stat_m_raw - float(np.mean(cal_m)))
+                        / (float(np.std(cal_m)) + 1e-12),
+                    )
             else:
                 # Normalize z_score conservatively by 1/sqrt(n) scale or threshold ratio
-                thr_m = max(abs(float(maha_info.get("threshold", 1.0))), 1e-8)
-                stat_m = float(maha_info.get("stat", 0.0))
-                z_m = max(0.0, float(maha_info.get("z_score", 0.0)))
-                maha_excess = max(0.0, (stat_m - thr_m) / thr_m * 3.0 + 0.25 * min(z_m, 8.0))
+                thr_m_raw = float(maha_info.get("threshold", 1.0))
+                stat_m_raw = float(maha_info.get("stat", 0.0))
+                z_m_raw = float(maha_info.get("z_score", 0.0))
+                if not (np.isfinite(thr_m_raw) and np.isfinite(stat_m_raw) and np.isfinite(z_m_raw)):
+                    maha_excess = float("inf")
+                else:
+                    thr_m = max(abs(thr_m_raw), 1e-8)
+                    z_m = max(0.0, z_m_raw)
+                    maha_excess = max(0.0, (stat_m_raw - thr_m) / thr_m * 3.0 + 0.25 * min(z_m, 8.0))
 
-            thr_r = max(abs(float(resid_info.get("threshold", 1.0))), 1e-8)
-            stat_r = float(resid_info.get("stat", 0.0))
-            z_r = max(0.0, abs(float(resid_info.get("std_z_score", resid_info.get("z_score", 0.0)))))
-            resid_excess = max(0.0, (stat_r - thr_r) / thr_r * 3.0 + 0.25 * min(z_r, 8.0))
+            thr_r_raw = float(resid_info.get("threshold", 1.0))
+            stat_r_raw = float(resid_info.get("stat", 0.0))
+            z_r_raw = float(resid_info.get("std_z_score", resid_info.get("z_score", 0.0)))
+            if not (np.isfinite(thr_r_raw) and np.isfinite(stat_r_raw) and np.isfinite(z_r_raw)):
+                resid_excess = float("inf")
+            else:
+                thr_r = max(abs(thr_r_raw), 1e-8)
+                z_r = max(0.0, abs(z_r_raw))
+                resid_excess = max(0.0, (stat_r_raw - thr_r) / thr_r * 3.0 + 0.25 * min(z_r, 8.0))
 
-            raw_shift = max(maha_excess, resid_excess)
-            if fires:
-                raw_shift = max(raw_shift, self.shift_deadzone + 0.75)
-            eff_shift = np.full(P, max(0.0, raw_shift - self.shift_deadzone), dtype=float)
+            if not (np.isfinite(maha_excess) and np.isfinite(resid_excess)):
+                fires = True
+                maha_excess = 6.0 if not np.isfinite(maha_excess) else maha_excess
+                resid_excess = 6.0 if not np.isfinite(resid_excess) else resid_excess
+                eff_shift = np.full(P, 6.0, dtype=float)
+            else:
+                raw_shift = max(maha_excess, resid_excess)
+                if fires:
+                    raw_shift = max(raw_shift, self.shift_deadzone + 0.75)
+                eff_shift = np.full(P, max(0.0, raw_shift - self.shift_deadzone), dtype=float)
         else:
             s_arr = np.asarray(shift_or_signals, dtype=float)
             if s_arr.ndim == 0:
-                raw_val = max(0.0, float(s_arr))
-                fires = raw_val > self.shift_deadzone
-                eff_shift = np.full(P, max(0.0, raw_val - self.shift_deadzone), dtype=float)
+                raw_scalar = float(s_arr)
+                if not np.isfinite(raw_scalar):
+                    fires = True
+                    eff_shift = np.full(P, 6.0, dtype=float)
+                else:
+                    raw_val = max(0.0, raw_scalar)
+                    fires = raw_val > self.shift_deadzone
+                    eff_shift = np.full(P, max(0.0, raw_val - self.shift_deadzone), dtype=float)
             else:
-                s_vec = np.broadcast_to(np.maximum(s_arr.ravel(), 0.0), (P,))
-                fires = bool(np.any(s_vec > self.shift_deadzone))
+                s_flat = np.broadcast_to(s_arr.ravel(), (P,))
+                nonfinite_s = ~np.isfinite(s_flat)
+                s_vec = np.where(nonfinite_s, 6.0 + self.shift_deadzone, np.maximum(s_flat, 0.0))
+                fires = bool(np.any(nonfinite_s) or np.any(s_vec > self.shift_deadzone))
                 eff_shift = np.maximum(0.0, s_vec - self.shift_deadzone)
 
         self.fraction_ += 1

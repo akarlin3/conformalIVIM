@@ -189,17 +189,27 @@ class VoxelOODDetector:
                 f"ood_action must be 'widen_to_bounds', 'inflate', or 'abstain', got {ood_action!r}"
             )
         w = np.asarray(weights, dtype=float)
-        if w.shape != (3,) or np.any(w < 0.0) or float(np.sum(w)) <= 0.0:
-            raise ValueError(f"weights must be 3 non-negative numbers with positive sum, got {weights!r}")
+        if w.shape != (3,) or not np.all(np.isfinite(w)) or np.any(w < 0.0) or float(np.sum(w)) <= 0.0:
+            raise ValueError(f"weights must be 3 finite non-negative numbers with positive sum, got {weights!r}")
+        eff_inflate = float(inflate_factor)
+        if not np.isfinite(eff_inflate) or eff_inflate < 1.0:
+            raise ValueError(f"inflate_factor must be finite and >= 1.0, got {inflate_factor!r}")
+        parsed_bounds = tuple((float(lo), float(hi)) for lo, hi in phys_bounds)
+        if not parsed_bounds or any(
+            not (np.isfinite(lo) and np.isfinite(hi) and lo <= hi) for lo, hi in parsed_bounds
+        ):
+            raise ValueError(
+                f"phys_bounds must be a non-empty sequence of finite (lo, hi) pairs with lo <= hi, got {phys_bounds!r}"
+            )
 
         self.alpha_ood = eff_alpha
         self.alpha = eff_alpha
         self.b = np.asarray(b, dtype=float)
         self.n_neighbors = int(n_neighbors)
         self.weights = (float(w[0]), float(w[1]), float(w[2]))
-        self.phys_bounds = tuple((float(lo), float(hi)) for lo, hi in phys_bounds)
+        self.phys_bounds = parsed_bounds
         self.ood_action = ood_action
-        self.inflate_factor = float(inflate_factor)
+        self.inflate_factor = eff_inflate
         self.repeat_scan_threshold = float(repeat_scan_threshold)
         self.fdr_control = bool(fdr_control)
         self.seed = int(seed)
@@ -306,10 +316,10 @@ class VoxelOODDetector:
                 knn_dist = np.mean(np.atleast_2d(dists), axis=1)
 
         if (not is_calibration) and np.any(nonfinite_mask):
-            comp_resid = np.where(nonfinite_mask, 1e6, comp_resid)
-            comp_phys = np.where(nonfinite_mask, 1e6, comp_phys)
-            maha = np.where(nonfinite_mask, 1e6, maha)
-            knn_dist = np.where(nonfinite_mask, 1e6, knn_dist)
+            comp_resid = np.where(nonfinite_mask, np.inf, comp_resid)
+            comp_phys = np.where(nonfinite_mask, np.inf, comp_phys)
+            maha = np.where(nonfinite_mask, np.inf, maha)
+            knn_dist = np.where(nonfinite_mask, np.inf, knn_dist)
 
         return {
             "residual": comp_resid,
@@ -333,7 +343,10 @@ class VoxelOODDetector:
 
         w_res, w_phys, w_lev = self.weights
         w_sum = w_res + w_phys + w_lev
-        composite = (w_res * z_res + w_phys * z_phys + w_lev * z_lev) / w_sum
+        term_res = w_res * z_res if w_res > 0.0 else np.zeros_like(z_res)
+        term_phys = w_phys * z_phys if w_phys > 0.0 else np.zeros_like(z_phys)
+        term_lev = w_lev * z_lev if w_lev > 0.0 else np.zeros_like(z_lev)
+        composite = (term_res + term_phys + term_lev) / w_sum
         standardized = {
             "residual": z_res,
             "physical": z_phys,
@@ -423,7 +436,8 @@ class VoxelOODDetector:
         return self._p_values_from_scores(scores)
 
     def _p_values_from_scores(self, scores: np.ndarray) -> np.ndarray:
-        idx = np.searchsorted(self.cal_scores_sorted_, scores, side="left")
+        safe_scores = np.where(np.isnan(scores), np.inf, scores)
+        idx = np.searchsorted(self.cal_scores_sorted_, safe_scores, side="left")
         n_geq = self.n_cal_ - idx
         return (1.0 + n_geq.astype(float)) / float(self.n_cal_ + 1)
 
@@ -483,8 +497,11 @@ class VoxelOODDetector:
                     half = 0.5 * (hi_m[fin] - lo_m[fin]) * self.inflate_factor
                     lo_m[fin] = mid - half
                     hi_m[fin] = mid + half
-                    lo[mask] = lo_m
-                    hi[mask] = hi_m
+                if np.any(~fin):
+                    lo_m[~fin] = -np.inf
+                    hi_m[~fin] = np.inf
+                lo[mask] = lo_m
+                hi[mask] = hi_m
             else:  # "abstain"
                 lo[mask] = -np.inf
                 hi[mask] = np.inf
