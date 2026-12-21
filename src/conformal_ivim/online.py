@@ -648,9 +648,13 @@ class AdaptiveConformalIVIM:
             if self.method == "aci":
                 self.quantiles_t_ = self._aci_quantiles() + self.shift_offset_
             else:
-                self.quantiles_t_ = self.quantiles_t_ + 0.20 * (
-                    self.base_quantiles_ - self.quantiles_t_
-                )
+                fin = np.isfinite(self.base_quantiles_) & np.isfinite(self.quantiles_t_)
+                if np.any(fin):
+                    q_new = self.quantiles_t_.copy()
+                    q_new[fin] = self.quantiles_t_[fin] + 0.20 * (
+                        self.base_quantiles_[fin] - self.quantiles_t_[fin]
+                    )
+                    self.quantiles_t_ = q_new
 
         record = {
             "fraction": self.fraction_,
