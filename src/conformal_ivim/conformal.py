@@ -180,10 +180,12 @@ def weighted_split_conformal(
     s_sorted = cal_scores[order]
     cumw = np.cumsum(w_cal[order])
     W = float(w_cal.sum())
+    if not np.isfinite(W) or W <= 0:
+        return np.full(w_test.shape[0], np.inf, dtype=float)
     targets = (1.0 - float(alpha)) * (W + w_test)
     idx = np.searchsorted(cumw, targets, side="left")
     out = np.full(w_test.shape[0], np.inf, dtype=float)
-    ok = idx < s_sorted.size
+    ok = np.isfinite(w_test) & (w_test >= 0) & (idx < s_sorted.size)
     out[ok] = s_sorted[idx[ok]]
     return out
 

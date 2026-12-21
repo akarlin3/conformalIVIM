@@ -460,8 +460,8 @@ class VoxelOODDetector:
             if self.ood_action == "widen_to_bounds":
                 for j in range(P):
                     b_lo, b_hi = self.phys_bounds[min(j, len(self.phys_bounds) - 1)]
-                    lo[mask, j] = np.minimum(lo[mask, j], b_lo)
-                    hi[mask, j] = np.maximum(hi[mask, j], b_hi)
+                    lo[mask, j] = np.fmin(lo[mask, j], b_lo)
+                    hi[mask, j] = np.fmax(hi[mask, j], b_hi)
             elif self.ood_action == "inflate":
                 lo_m = lo[mask]
                 hi_m = hi[mask]
