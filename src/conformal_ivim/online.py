@@ -441,6 +441,16 @@ class AdaptiveConformalIVIM:
             ],
             dtype=float,
         )
+        for j in range(P):
+            if not np.isfinite(emp_score_q[j]):
+                col = scores_t[:, j]
+                finite_col = col[np.isfinite(col)]
+                if finite_col.size > 0:
+                    emp_score_q[j] = float(np.max(finite_col))
+                elif np.isfinite(self.prev_score_q_[j]):
+                    emp_score_q[j] = float(self.prev_score_q_[j])
+                else:
+                    emp_score_q[j] = float(self.base_quantiles_[j])
 
         # Slide rolling nonconformity score pool with newest observed fraction scores
         combined_scores = np.vstack([self.rolling_scores_, scores_t])
@@ -679,7 +689,11 @@ class AdaptiveConformalIVIM:
             Y_t = None if fractions_Y is None else fractions_Y[t_idx]
             if Y_t is not None:
                 Y_arr = np.asarray(Y_t, dtype=float)
-                Y_2d = Y_arr.reshape(-1, 1) if self._squeeze_1d_ else Y_arr
+                Y_2d = (
+                    Y_arr.reshape(-1, 1)
+                    if self._squeeze_1d_
+                    else (Y_arr[None, :] if Y_arr.ndim == 1 else Y_arr)
+                )
                 cov_vec = np.array(
                     [
                         empirical_coverage(lo_2d[:, j], hi_2d[:, j], Y_2d[:, j])

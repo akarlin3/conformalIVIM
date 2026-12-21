@@ -542,8 +542,9 @@ def crlb_optimal_scheme(n_b=11, seed=DEFAULT_SEED):
     cand = np.unique(
         np.r_[np.arange(0, 101, 5), np.arange(120, 801, 20)]
     ).astype(float)
-    chosen = [0.0]
-    cand = cand[cand != 0.0]
+    seed_b = [0.0, 20.0, 50.0, 200.0]
+    chosen = seed_b[: max(1, min(int(n_b), len(seed_b)))]
+    cand = cand[~np.isin(cand, chosen)]
 
     def score(bvals):
         bv = np.sort(np.asarray(bvals, dtype=float))
@@ -556,6 +557,8 @@ def crlb_optimal_scheme(n_b=11, seed=DEFAULT_SEED):
             sc = score(chosen + [c])
             if sc < best:
                 best, best_b = sc, c
+        if best_b is None:
+            break
         chosen.append(float(best_b))
         cand = cand[cand != best_b]
     return np.sort(np.array(chosen, dtype=float))

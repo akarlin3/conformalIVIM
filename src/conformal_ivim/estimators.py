@@ -45,8 +45,18 @@ def fit_nlls(signal, b=DEFAULT_B_VALUES, return_s0: bool = False) -> Dict[str, f
     """
     signal = np.asarray(signal, dtype=float)
     b = np.asarray(b, dtype=float)
+    if not np.all(np.isfinite(signal)):
+        out = {"D": float("nan"), "Dstar": float("nan"), "f": float("nan")}
+        if return_s0:
+            out["S0"] = float("nan")
+        return out
     s0_obs = float(signal[np.argmin(b)])
     s0_obs = s0_obs if s0_obs > 0 else float(np.max(signal))
+    if not np.isfinite(s0_obs) or s0_obs <= 0.0:
+        out = {"D": 1.2e-3, "Dstar": 20.0e-3, "f": 0.15}
+        if return_s0:
+            out["S0"] = 0.0
+        return out
 
     tail = b >= 200.0
     if tail.sum() >= 2 and np.all(signal[tail] > 0):
@@ -136,15 +146,18 @@ def fit_varpro_2d_batch(
     te_min = np.min(te_flat)
 
     hi = (b_flat >= 200.0) & (te_flat == te_min)
-    b_hi = b_flat[hi]
-    wt_hi = w_t[hi]
-    y_hi = np.log(np.clip(signals[:, hi] / wt_hi[None, :], 1e-3, None))
-    bm = b_hi.mean()
-    D0 = -np.sum(
-        (b_hi[None, :] - bm) * (y_hi - y_hi.mean(axis=1, keepdims=True)),
-        axis=1,
-    ) / (np.sum((b_hi - bm) ** 2) + 1e-12)
-    D0 = np.clip(D0, 0.4e-3, 2.6e-3)
+    if int(np.sum(hi)) >= 2:
+        b_hi = b_flat[hi]
+        wt_hi = w_t[hi]
+        y_hi = np.log(np.clip(signals[:, hi] / wt_hi[None, :], 1e-3, None))
+        bm = b_hi.mean()
+        D0 = -np.sum(
+            (b_hi[None, :] - bm) * (y_hi - y_hi.mean(axis=1, keepdims=True)),
+            axis=1,
+        ) / (np.sum((b_hi - bm) ** 2) + 1e-12)
+        D0 = np.clip(D0, 0.4e-3, 2.6e-3)
+    else:
+        D0 = np.full(N, 1.2e-3, dtype=float)
 
     phi_t = w_t[None, :] * np.exp(-b_flat[None, :] * D0[:, None])
     dstar_grid = np.linspace(5.0e-3, 105.0e-3, 45)

@@ -228,11 +228,19 @@ class VoxelOODDetector:
                 raise ValueError(
                     f"Expected signal curves with {b_arr.size} b-values, got shape {sig.shape}."
                 )
-            # Sanitize non-finite inputs before NLLS feature extraction while recording corruption
+            # Extract features only on finite rows while recording non-finite corruption
             nonfinite_mask = ~np.all(np.isfinite(sig), axis=1)
             sig_clean = np.where(np.isfinite(sig), sig, 0.0)
-
-            theta_hat, feat9, resid_norm = extract_observable_features(sig_clean, b=b_arr)
+            n_rows = sig.shape[0]
+            valid_mask = ~nonfinite_mask
+            theta_hat = np.zeros((n_rows, 3), dtype=float)
+            feat9 = np.zeros((n_rows, 9), dtype=float)
+            resid_norm = np.zeros(n_rows, dtype=float)
+            if np.any(valid_mask):
+                th_v, f9_v, rn_v = extract_observable_features(sig[valid_mask], b=b_arr)
+                theta_hat[valid_mask] = th_v
+                feat9[valid_mask] = f9_v
+                resid_norm[valid_mask] = rn_v
             sigma_hat = np.exp(np.clip(feat9[:, -1], -20.0, 20.0))
             sig_l2 = np.maximum(np.linalg.norm(sig_clean, axis=1), 1e-6)
 
@@ -248,6 +256,10 @@ class VoxelOODDetector:
             self.feat_mu_ = feat9.mean(axis=0)
             self.feat_sd_ = feat9.std(axis=0) + 1e-8
             Z = (feat9 - self.feat_mu_) / self.feat_sd_
+            if Z.shape[0] < 2:
+                raise ValueError(
+                    f"VoxelOODDetector requires at least 2 calibration samples; got {Z.shape[0]}."
+                )
             cov = np.atleast_2d(np.cov(Z, rowvar=False)) + np.eye(Z.shape[1]) * 1e-5
             self.inv_cov_ = np.linalg.inv(cov)
             self.Z_cal_ = Z

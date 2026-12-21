@@ -170,6 +170,8 @@ class DeploymentValidityMonitor:
         self.mu_ = cal_feat.mean(0)
         self.sd_ = cal_feat.std(0) + 1e-12
         Z = (cal_feat - self.mu_) / self.sd_
+        if Z.shape[0] < 2:
+            raise ValueError(f"ShiftMonitor requires at least 2 calibration samples; got {Z.shape[0]}.")
         cov = np.cov(Z, rowvar=False)
         cov = np.atleast_2d(cov) + np.eye(Z.shape[1]) * 1e-6
         self.inv_cov_ = np.linalg.inv(cov)
