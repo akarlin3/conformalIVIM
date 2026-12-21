@@ -72,7 +72,8 @@ def fit_nlls(signal, b=DEFAULT_B_VALUES, return_s0: bool = False) -> Dict[str, f
     s0_lb, s0_ub = 0.3 * s0_obs, 3.0 * s0_obs
     lb = np.array([_LB[0], _LB[1], _LB[2], s0_lb], dtype=float)
     ub = np.array([_UB[0], _UB[1], _UB[2], s0_ub], dtype=float)
-    p0 = np.append(p0, np.clip(s0_obs, s0_lb + 1e-9, s0_ub - 1e-9))
+    eps_s0 = min(1e-9, 0.25 * (s0_ub - s0_lb))
+    p0 = np.append(p0, np.clip(s0_obs, s0_lb + eps_s0, s0_ub - eps_s0))
 
     def residuals(p):
         D, Dstar, f, S0 = p[0] * 1e-3, p[1] * 1e-3, p[2], p[3]

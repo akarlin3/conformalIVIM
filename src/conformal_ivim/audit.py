@@ -165,13 +165,34 @@ def run_audit(
     n_test: int = 200,
     alpha: float = 0.10,
     ood_alpha: float = 0.05,
-    min_marginal_coverage: float = 0.84,
-    min_high_dstar_coverage: float = 0.78,
+    min_marginal_coverage: float | None = None,
+    min_high_dstar_coverage: float | None = None,
     min_hotelling_p: float = 0.05,
-    max_ood_flagged_fraction: float = 0.12,
+    max_ood_flagged_fraction: float | None = None,
 ) -> AuditReport:
     """Run the Stage 2 Suite I conformal calibration, cohort shift, and voxel OOD audit."""
     from conformal_ivim import __version__
+
+    if not (np.isfinite(alpha) and 0.0 < float(alpha) < 1.0):
+        raise ValueError(f"alpha must be finite and in (0, 1), got {alpha!r}")
+    if not (np.isfinite(ood_alpha) and 0.0 < float(ood_alpha) < 1.0):
+        raise ValueError(f"ood_alpha must be finite and in (0, 1), got {ood_alpha!r}")
+
+    eff_min_marginal = (
+        round(float(np.clip((1.0 - float(alpha)) - 0.06, 0.0, 1.0)), 6)
+        if min_marginal_coverage is None
+        else float(min_marginal_coverage)
+    )
+    eff_min_high_dstar = (
+        round(float(np.clip((1.0 - float(alpha)) - 0.12, 0.0, 1.0)), 6)
+        if min_high_dstar_coverage is None
+        else float(min_high_dstar_coverage)
+    )
+    eff_max_ood_flagged = (
+        round(float(np.clip(float(ood_alpha) + 0.07, 0.0, 1.0)), 6)
+        if max_ood_flagged_fraction is None
+        else float(max_ood_flagged_fraction)
+    )
 
     # Seeded PCG64 cohort (numpy.random.default_rng uses PCG64 bit generator)
     _ = np.random.Generator(np.random.PCG64(int(seed)))
@@ -235,11 +256,11 @@ def run_audit(
     flagged_fraction = float(ood_rep["flagged_fraction"])
 
     calibrated_ok = (
-        cov_mondrian_cqr >= min_marginal_coverage
-        and high_dstar_cov >= min_high_dstar_coverage
+        cov_mondrian_cqr >= eff_min_marginal
+        and high_dstar_cov >= eff_min_high_dstar
     )
     shift_ok = (not monitor_fires) and (hotelling_p >= min_hotelling_p) and (
-        flagged_fraction <= max_ood_flagged_fraction
+        flagged_fraction <= eff_max_ood_flagged
     )
 
     if calibrated_ok and shift_ok:
@@ -276,10 +297,10 @@ def run_audit(
     }
     thresholds_dict: dict[str, float | int | str] = {
         "nominal_coverage": round(1.0 - float(alpha), 4),
-        "min_marginal_coverage": float(min_marginal_coverage),
-        "min_high_dstar_coverage": float(min_high_dstar_coverage),
+        "min_marginal_coverage": eff_min_marginal,
+        "min_high_dstar_coverage": eff_min_high_dstar,
         "min_hotelling_p": float(min_hotelling_p),
-        "max_ood_flagged_fraction": float(max_ood_flagged_fraction),
+        "max_ood_flagged_fraction": eff_max_ood_flagged,
     }
     core_payload = {
         "package": "conformal-ivim",

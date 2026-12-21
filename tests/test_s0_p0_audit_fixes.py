@@ -169,3 +169,134 @@ def test_cqr_ivim_quantile_regressor_alpha_override_no_keyerror() -> None:
     lo, hi = cp.predict_interval(cohort.signals["test"], alpha=0.20)
     assert lo.shape == (40, 3)
     assert np.all(lo <= hi)
+
+
+def test_round2_fit_nlls_tiny_signal_s0_no_bounds_crash() -> None:
+    from conformal_ivim.estimators import fit_nlls
+
+    b = DEFAULT_B_VALUES
+    sig = 1e-10 * (0.2 * np.exp(-b * 0.02) + 0.8 * np.exp(-b * 0.001))
+    res = fit_nlls(sig, b=b, return_s0=True)
+    assert np.isfinite(res["D"]) and np.isfinite(res["Dstar"]) and np.isfinite(res["f"])
+    assert np.isfinite(res["S0"]) and res["S0"] >= 0.0
+
+
+def test_round2_mondrian_nan_stratum_returns_infinite_interval() -> None:
+    from conformal_ivim.conformal import mondrian_cqr, mondrian_split
+
+    # 6 samples in stratum 1.0 so ceil((6+1)*(1-0.2))/6 = 6/6 <= 1.0 gives a finite quantile
+    cal_pred = np.array([1.0, 1.1, 0.9, 1.05, 0.95, 1.02, 1.0, 1.0])
+    cal_true = np.array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
+    cal_strata = np.array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, np.nan, np.nan])
+    test_pred = np.array([1.0, 1.0])
+    test_strata = np.array([1.0, np.nan])
+
+    lo_s, hi_s = mondrian_split(cal_pred, cal_true, cal_strata, test_pred, test_strata, alpha=0.2)
+    assert np.isfinite(lo_s[0]) and np.isfinite(hi_s[0])
+    assert lo_s[1] == -np.inf and hi_s[1] == np.inf
+
+    lo_c, hi_c = mondrian_cqr(
+        cal_pred - 0.1,
+        cal_pred + 0.1,
+        cal_true,
+        cal_strata,
+        test_pred - 0.1,
+        test_pred + 0.1,
+        test_strata,
+        alpha=0.2,
+    )
+    assert np.isfinite(lo_c[0]) and np.isfinite(hi_c[0])
+    assert lo_c[1] == -np.inf and hi_c[1] == np.inf
+
+
+def test_round2_adaptive_conformal_alpha_mismatch_and_nan_shift_fail_closed() -> None:
+    from conformal_ivim.online import AdaptiveConformalIVIM
+
+    cohort = generate_cohort(n_train=120, n_cal=80, n_test=40, snr_grid=(30,), seed=7)
+    qr = IVIMQuantileRegressor(quantile_levels=(0.05, 0.95), random_state=7, max_iter=30)
+    cp = ConformalIVIM(estimator=qr, method="cqr", alpha=0.10).fit_calibrate(
+        cohort.signals["train"],
+        cohort.params["train"],
+        cohort.signals["cal"],
+        cohort.params["cal"],
+    )
+
+    aci = AdaptiveConformalIVIM(base_conformal=cp, alpha=0.20, gamma=0.05)
+    assert aci.base_quantiles_.shape == (3,)
+    assert np.all(np.isfinite(aci.base_quantiles_))
+    lo, hi = aci.predict_interval(cohort.signals["test"])
+    assert lo.shape == (40, 3) and np.all(lo <= hi)
+
+    q_before = aci.current_quantiles().copy()
+    alpha_before = aci.alpha_t_.copy()
+    rec_nan = aci.update_from_shift_score(float("nan"), relax_when_in_dist=True)
+    assert rec_nan["fires"] is True
+    assert np.all(np.isfinite(aci.alpha_t_))
+    assert np.all(aci.alpha_t_ <= alpha_before)
+    assert np.all(aci.current_quantiles() >= q_before)
+
+    alpha_mid = aci.alpha_t_.copy()
+    q_mid = aci.current_quantiles().copy()
+    rec_rep = aci.update_from_shift_score(
+        {
+            "fires": False,
+            "maha": {"stat": float("nan"), "threshold": 1.0, "z_score": 0.0},
+            "resid": {"stat": 0.0, "threshold": 1.0, "z_score": 0.0},
+        },
+        relax_when_in_dist=True,
+    )
+    assert rec_rep["fires"] is True
+    assert np.all(np.isfinite(aci.alpha_t_))
+    assert np.all(aci.alpha_t_ <= alpha_mid)
+    assert np.all(aci.current_quantiles() >= q_mid)
+
+
+def test_round2_run_audit_derives_thresholds_from_alpha_and_ood_alpha() -> None:
+    from conformal_ivim.audit import run_audit
+
+    rep_20 = run_audit(seed=42, n_train=80, n_cal=50, n_test=50, alpha=0.20, ood_alpha=0.10)
+    assert rep_20.thresholds["min_marginal_coverage"] == pytest.approx(0.74)
+    assert rep_20.thresholds["min_high_dstar_coverage"] == pytest.approx(0.68)
+    assert rep_20.thresholds["max_ood_flagged_fraction"] == pytest.approx(0.17)
+
+    rep_01 = run_audit(seed=42, n_train=80, n_cal=50, n_test=50, alpha=0.01, ood_alpha=0.02)
+    assert rep_01.thresholds["min_marginal_coverage"] == pytest.approx(0.93)
+    assert rep_01.thresholds["min_high_dstar_coverage"] == pytest.approx(0.87)
+    assert rep_01.thresholds["max_ood_flagged_fraction"] == pytest.approx(0.09)
+
+    with pytest.raises(ValueError, match="alpha"):
+        run_audit(alpha=float("nan"))
+    with pytest.raises(ValueError, match="ood_alpha"):
+        run_audit(ood_alpha=1.0)
+
+
+def test_round2_voxel_ood_detector_extreme_residuals_validation_and_inflate_nan() -> None:
+    rng = np.random.default_rng(123)
+    feat = rng.normal(size=(40, 9))
+    cal_resid = rng.uniform(1e7, 2e7, size=40)
+
+    det = VoxelOODDetector(alpha_ood=0.05, ood_action="inflate", inflate_factor=2.0).fit(feat, cal_resid)
+    bad_feat = feat[:2].copy()
+    bad_resid = np.array([1.5e7, np.nan])
+    res = det.predict_ood(bad_feat, bad_resid)
+    assert bool(res["ood_mask"][1]) is True
+    assert res["p_values"][1] == pytest.approx(1.0 / (det.n_cal_ + 1))
+
+    lo_in = np.array([[0.0, 0.01, 0.1], [np.nan, 0.01, 0.1]])
+    hi_in = np.array([[0.002, 0.03, 0.3], [np.nan, 0.03, 0.3]])
+    adj = det.adjust_intervals(lo_in, hi_in, res["ood_mask"])
+    lo_out, hi_out = adj["lower"], adj["upper"]
+    assert lo_out[1, 0] == -np.inf and hi_out[1, 0] == np.inf
+    assert np.all(np.isfinite(lo_out[1, 1:])) and np.all(np.isfinite(hi_out[1, 1:]))
+
+    with pytest.raises(ValueError, match="weights"):
+        VoxelOODDetector(weights=(np.nan, 0.5, 0.5))
+    with pytest.raises(ValueError, match="inflate_factor"):
+        VoxelOODDetector(inflate_factor=0.5)
+    with pytest.raises(ValueError, match="inflate_factor"):
+        VoxelOODDetector(inflate_factor=float("nan"))
+    with pytest.raises(ValueError, match="phys_bounds"):
+        VoxelOODDetector(phys_bounds=[])
+    with pytest.raises(ValueError, match="phys_bounds"):
+        VoxelOODDetector(phys_bounds=[(1.0, 0.0)])
+

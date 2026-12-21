@@ -102,9 +102,11 @@ def mondrian_split(
     test_pred = np.asarray(test_pred, dtype=float)
     cal_strata = np.asarray(cal_strata)
     test_strata = np.asarray(test_strata)
-    lo = np.empty_like(test_pred)
-    hi = np.empty_like(test_pred)
+    lo = np.full_like(test_pred, -np.inf, dtype=float)
+    hi = np.full_like(test_pred, np.inf, dtype=float)
     for s in np.unique(test_strata):
+        if isinstance(s, (float, np.floating)) and np.isnan(s):
+            continue
         cm, tm = cal_strata == s, test_strata == s
         q = conformal_quantile(np.abs(cal_true[cm] - cal_pred[cm]), alpha)
         lo[tm] = test_pred[tm] - q
@@ -130,9 +132,11 @@ def mondrian_cqr(
     test_hi = np.asarray(test_hi, dtype=float)
     cal_strata = np.asarray(cal_strata)
     test_strata = np.asarray(test_strata)
-    lo = np.empty_like(test_lo)
-    hi = np.empty_like(test_hi)
+    lo = np.full_like(test_lo, -np.inf, dtype=float)
+    hi = np.full_like(test_hi, np.inf, dtype=float)
     for s in np.unique(test_strata):
+        if isinstance(s, (float, np.floating)) and np.isnan(s):
+            continue
         cm, tm = cal_strata == s, test_strata == s
         scores = np.maximum(cal_lo[cm] - cal_true[cm], cal_true[cm] - cal_hi[cm])
         q = conformal_quantile(scores, alpha)
