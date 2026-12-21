@@ -524,6 +524,8 @@ class ConformalIVIM:
                 "before calling .predict_interval(X_test)."
             )
         a = self.alpha if alpha is None else float(alpha)
+        if not np.isfinite(a) or not (0.0 < a < 1.0):
+            raise ValueError(f"alpha must be a finite float strictly in (0, 1), got {alpha!r}")
         P = self.n_outputs_
 
         if strata is not None:
@@ -546,7 +548,7 @@ class ConformalIVIM:
                         a,
                     )
             else:
-                test_lo, test_hi = self._predict_base_quantiles(X_test, a)
+                test_lo, test_hi = self._predict_base_quantiles(X_test, self.alpha)
                 lower = np.empty_like(test_lo)
                 upper = np.empty_like(test_hi)
                 for j in range(P):
@@ -575,7 +577,7 @@ class ConformalIVIM:
                 lower = test_pred - radii
                 upper = test_pred + radii
             else:
-                test_lo, test_hi = self._predict_base_quantiles(X_test, a)
+                test_lo, test_hi = self._predict_base_quantiles(X_test, self.alpha)
                 lower = test_lo - radii
                 upper = test_hi + radii
             q_used = radii
@@ -593,7 +595,7 @@ class ConformalIVIM:
                 lower = test_pred - q_used[None, :]
                 upper = test_pred + q_used[None, :]
             else:
-                test_lo, test_hi = self._predict_base_quantiles(X_test, a)
+                test_lo, test_hi = self._predict_base_quantiles(X_test, self.alpha)
                 lower = test_lo - q_used[None, :]
                 upper = test_hi + q_used[None, :]
 

@@ -44,14 +44,19 @@ DEFAULT_PHYS_BOUNDS: Tuple[Tuple[float, float], ...] = (
 
 
 def _robust_location_scale(x: np.ndarray, floor: float = 1e-6) -> Tuple[float, float]:
-    """Compute median and robust dispersion scale (MAD / IQR / SD fallback)."""
+    """Compute median and robust dispersion scale (MAD / IQR / bounded SD fallback)."""
     arr = np.asarray(x, dtype=float).ravel()
+    arr = arr[np.isfinite(arr)]
+    if arr.size == 0:
+        return 0.0, float(floor)
     med = float(np.median(arr))
     mad = 1.4826 * float(np.median(np.abs(arr - med)))
     q75, q25 = np.percentile(arr, [75.0, 25.0])
     iqr_sd = float(q75 - q25) / 1.349
+    robust = max(mad, iqr_sd)
     sd = float(np.std(arr))
-    scale = max(mad, iqr_sd, sd, float(floor))
+    sd_eff = min(sd, 5.0 * robust) if robust > float(floor) else sd
+    scale = max(robust, sd_eff, float(floor))
     return med, scale
 
 
@@ -253,13 +258,20 @@ class VoxelOODDetector:
             comp_phys = _physical_violation_score(sig_clean, b_arr, theta_hat, sigma_hat)
 
         if is_calibration:
+            valid_mask = ~nonfinite_mask
+            n_valid = int(np.sum(valid_mask))
+            if n_valid < 2:
+                raise ValueError(
+                    f"VoxelOODDetector requires at least 2 finite calibration samples; got {n_valid}."
+                )
+            if np.any(nonfinite_mask):
+                feat9 = feat9[valid_mask]
+                comp_resid = comp_resid[valid_mask]
+                comp_phys = comp_phys[valid_mask]
+                theta_hat = theta_hat[valid_mask]
             self.feat_mu_ = feat9.mean(axis=0)
             self.feat_sd_ = feat9.std(axis=0) + 1e-8
             Z = (feat9 - self.feat_mu_) / self.feat_sd_
-            if Z.shape[0] < 2:
-                raise ValueError(
-                    f"VoxelOODDetector requires at least 2 calibration samples; got {Z.shape[0]}."
-                )
             cov = np.atleast_2d(np.cov(Z, rowvar=False)) + np.eye(Z.shape[1]) * 1e-5
             self.inv_cov_ = np.linalg.inv(cov)
             self.Z_cal_ = Z
@@ -293,7 +305,7 @@ class VoxelOODDetector:
             else:
                 knn_dist = np.mean(np.atleast_2d(dists), axis=1)
 
-        if np.any(nonfinite_mask):
+        if (not is_calibration) and np.any(nonfinite_mask):
             comp_resid = np.where(nonfinite_mask, 1e6, comp_resid)
             comp_phys = np.where(nonfinite_mask, 1e6, comp_phys)
             maha = np.where(nonfinite_mask, 1e6, maha)
