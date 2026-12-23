@@ -9,7 +9,7 @@ from typing import Sequence
 import numpy as np
 
 from conformal_ivim import __version__
-from conformal_ivim.conformal import mondrian_cqr, mondrian_split, split_conformal
+from conformal_ivim.conformal import cqr, mondrian_cqr, mondrian_split, split_conformal
 from conformal_ivim.estimators import PARAM_NAMES, IVIMQuantileRegressor
 from conformal_ivim.forward import (
     DEFAULT_B_VALUES,
@@ -69,10 +69,9 @@ def run_demo(
         # 1. Split-Conformal (NLLS base)
         lo_sp, hi_sp, _ = split_conformal(cal_nlls[:, j], Y_cal[:, j], te_nlls[:, j], alpha)
         # 2. CQR (GBR quantile base)
-        scores_cqr = np.maximum(cal_qlo[:, j] - Y_cal[:, j], Y_cal[:, j] - cal_qhi[:, j])
-        k = int(np.ceil((len(scores_cqr) + 1) * (1.0 - alpha)))
-        q_cqr = float(np.sort(scores_cqr)[min(k - 1, len(scores_cqr) - 1)])
-        lo_cqr, hi_cqr = te_qlo[:, j] - q_cqr, te_qhi[:, j] + q_cqr
+        lo_cqr, hi_cqr, _ = cqr(
+            cal_qlo[:, j], cal_qhi[:, j], Y_cal[:, j], te_qlo[:, j], te_qhi[:, j], alpha
+        )
         # 3. Mondrian Split-Conformal (SNR-stratified)
         lo_ms, hi_ms = mondrian_split(
             cal_nlls[:, j], Y_cal[:, j], snr_cal, te_nlls[:, j], snr_te, alpha
