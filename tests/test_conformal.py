@@ -219,3 +219,25 @@ def test_conformal_ivim_cqr_default_and_dict_output():
     )
     for name in ("D", "Dstar", "f"):
         assert summary["parameters"][name]["abs_coverage_gap"] < 0.045
+
+
+@pytest.mark.parametrize("weights, point", [([5, -4, 1], 1), ([1, 1, 1], -1)])
+def test_negative_importance_weights(weights, point):
+    with pytest.raises(ValueError, match="non-negative"):
+        weighted_conformal_quantile([1, 2, 3], weights, 0.5, self_weight=point)
+    with pytest.raises(ValueError, match="non-negative"):
+        weighted_split_conformal([1, 2, 3], weights, [point], 0.5)
+
+
+def test_scalar_test_weight():
+    radii = weighted_split_conformal([1, 2], [1, 1], 0.5, 0.5)
+    np.testing.assert_array_equal(radii, [2])
+
+
+def test_small_calibration_demo_cqr():
+    from conformal_ivim.cli import run_demo
+
+    report = run_demo(n_train=50, n_cal=5, n_test=10, alpha=0.1)
+    rows = [line.split() for line in report.splitlines() if line.startswith("CQR ")]
+    assert len(rows) == 3
+    assert all(float(row[3]) == np.inf for row in rows)

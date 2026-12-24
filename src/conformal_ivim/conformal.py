@@ -152,6 +152,8 @@ def weighted_conformal_quantile(
     scores = np.asarray(scores, dtype=float)
     scores = np.where(np.isnan(scores), np.inf, scores)
     weights = np.asarray(weights, dtype=float)
+    if np.any(weights < 0) or (self_weight is not None and self_weight < 0):
+        raise ValueError("weights and self_weight must be non-negative")
     if not np.all(np.isfinite(weights)):
         return np.inf
     if self_weight is None:
@@ -177,7 +179,9 @@ def weighted_split_conformal(
     cal_scores = np.asarray(cal_scores, dtype=float)
     cal_scores = np.where(np.isnan(cal_scores), np.inf, cal_scores)
     w_cal = np.asarray(w_cal, dtype=float)
-    w_test = np.asarray(w_test, dtype=float)
+    w_test = np.atleast_1d(np.asarray(w_test, dtype=float))
+    if np.any(w_cal < 0) or np.any(w_test < 0):
+        raise ValueError("w_cal and w_test must be non-negative")
     if not np.all(np.isfinite(w_cal)):
         return np.full(w_test.shape[0], np.inf, dtype=float)
     order = np.argsort(cal_scores, kind="mergesort")
@@ -189,7 +193,7 @@ def weighted_split_conformal(
     targets = (1.0 - float(alpha)) * (W + w_test)
     idx = np.searchsorted(cumw, targets, side="left")
     out = np.full(w_test.shape[0], np.inf, dtype=float)
-    ok = np.isfinite(w_test) & (w_test >= 0) & (idx < s_sorted.size)
+    ok = np.isfinite(w_test) & (idx < s_sorted.size)
     out[ok] = s_sorted[idx[ok]]
     return out
 
