@@ -287,3 +287,37 @@ def test_voxel_ood_fdr_and_determinism():
     res = det_fdr.detect(X_spike, lower=lo_dummy, upper=hi_dummy, nominal_alpha=0.10)
     assert np.all(res["ood_mask"][:4])
     np.testing.assert_allclose(res["adjusted_intervals"]["width"][:4], 0.3)
+
+
+def test_online_nan_intervals_counted_as_miscovered():
+    from conformal_ivim.conformal import aci_conformal
+
+    cal_pred = np.zeros(20, dtype=float)
+    cal_true = np.linspace(-0.1, 0.1, 20)
+    stream_pred = np.array([0.0, np.nan, 0.0], dtype=float)
+    stream_true = np.array([0.0, 0.0, np.nan], dtype=float)
+    lo, hi, alpha_trace = aci_conformal(
+        cal_pred, cal_true, stream_pred, stream_true, alpha=0.10, gamma=0.05
+    )
+    # Step 0 covered (err=0 -> alpha rises by 0.005); steps 1 & 2 NaN (err=1 -> alpha drops by 0.045 each)
+    assert np.isnan(lo[1]) and np.isnan(hi[1])
+    assert alpha_trace[1] > alpha_trace[0]
+    assert alpha_trace[2] < alpha_trace[1]
+
+    rng = _pcg_rng(606)
+    X_tr, Y_tr = _sample_fraction(rng, 40, snr=30.0)
+    X_cal, Y_cal = _sample_fraction(rng, 40, snr=30.0)
+    X_te, Y_te = _sample_fraction(rng, 5, snr=30.0)
+    online = AdaptiveConformalIVIM(
+        estimator=_FastBiasedPointEstimator(),
+        method="aci",
+        base_method="split",
+        alpha=0.10,
+        gamma=0.05,
+    ).fit_calibrate(X_tr, Y_tr, X_cal, Y_cal, fit_monitor=False)
+    nan_lo = np.full_like(Y_te, np.nan)
+    nan_hi = np.full_like(Y_te, np.nan)
+    rec = online.update(X_te, Y_te, lower=nan_lo, upper=nan_hi)
+    np.testing.assert_array_equal(rec["coverage_t"], np.zeros(Y_te.shape[1]))
+    np.testing.assert_array_equal(rec["err_t"], np.ones(Y_te.shape[1]))
+

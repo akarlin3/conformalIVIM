@@ -456,7 +456,7 @@ class AdaptiveConformalIVIM:
         alpha_prev = self.alpha_t_.copy()
         q_prev = self.current_quantiles().copy()
 
-        missed = (Y_mat < lo_mat) | (Y_mat > hi_mat)
+        missed = ~((Y_mat >= lo_mat) & (Y_mat <= hi_mat))
         err_t = np.mean(missed.astype(float), axis=0)  # shape (P,)
         cov_t = 1.0 - err_t
         mean_w = np.mean(hi_mat - lo_mat, axis=0)

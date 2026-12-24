@@ -270,7 +270,7 @@ def aci_conformal(
             q_t = float(np.max(finite_cal)) if finite_cal.size else np.inf
         lo[t] = s_pred[t] - q_t
         hi[t] = s_pred[t] + q_t
-        err_t = 1.0 if (s_true[t] < lo[t] or s_true[t] > hi[t]) else 0.0
+        err_t = 0.0 if (lo[t] <= s_true[t] <= hi[t]) else 1.0
         alpha_t = float(np.clip(alpha_t + float(gamma) * (float(alpha) - err_t), 1e-4, 1.0 - 1e-4))
     return lo, hi, alpha_trace
 
