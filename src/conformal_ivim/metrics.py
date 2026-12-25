@@ -8,11 +8,20 @@ from typing import Any, Dict, Iterable, Optional, Sequence, Tuple
 import numpy as np
 
 
+def _check_matching_shapes(lower: np.ndarray, upper: np.ndarray, true: np.ndarray) -> None:
+    if not (lower.shape == upper.shape == true.shape):
+        raise ValueError(
+            f"lower, upper, and true must have identical shapes; got "
+            f"{lower.shape}, {upper.shape}, and {true.shape}."
+        )
+
+
 def empirical_coverage(lower, upper, true) -> float:
     """Fraction of points whose ground truth lies within ``[lower, upper]`` (inclusive)."""
     lower = np.asarray(lower, dtype=float)
     upper = np.asarray(upper, dtype=float)
     true = np.asarray(true, dtype=float)
+    _check_matching_shapes(lower, upper, true)
     return float(np.mean((true >= lower) & (true <= upper)))
 
 
@@ -29,13 +38,17 @@ def interval_score(lower, upper, true, alpha: float) -> np.ndarray:
 
         IS = (u - l) + (2 / alpha) * (l - y) * 1{y < l} + (2 / alpha) * (y - u) * 1{y > u}.
     """
+    alpha_val = float(alpha)
+    if not (np.isfinite(alpha_val) and 0.0 < alpha_val < 1.0):
+        raise ValueError(f"alpha must be finite and strictly in (0, 1); got {alpha!r}.")
     lower = np.asarray(lower, dtype=float)
     upper = np.asarray(upper, dtype=float)
     true = np.asarray(true, dtype=float)
+    _check_matching_shapes(lower, upper, true)
     width = upper - lower
     below = np.maximum(lower - true, 0.0)
     above = np.maximum(true - upper, 0.0)
-    return width + (2.0 / float(alpha)) * (below + above)
+    return width + (2.0 / alpha_val) * (below + above)
 
 
 def sharpness_summary(lower, upper) -> Dict[str, Any]:
@@ -67,6 +80,7 @@ def directional_miss_rates(lower, upper, true) -> Dict[str, float]:
     lower = np.asarray(lower, dtype=float)
     upper = np.asarray(upper, dtype=float)
     true = np.asarray(true, dtype=float)
+    _check_matching_shapes(lower, upper, true)
     lo_miss = float(np.mean(true < lower))
     hi_miss = float(np.mean(true > upper))
     cov = float(np.mean((true >= lower) & (true <= upper)))
@@ -119,7 +133,7 @@ def regime_terciles(
     """Assign regime labels (e.g. low / mid / high true D* terciles)."""
     values_arr = np.asarray(values, dtype=float)
     if edges is None:
-        edges_arr = np.quantile(values_arr, [(i + 1) / n for i in range(n - 1)])
+        edges_arr = np.nanquantile(values_arr, [(i + 1) / n for i in range(n - 1)])
     else:
         edges_arr = np.asarray(edges, dtype=float)
     return np.digitize(values_arr, edges_arr), edges_arr

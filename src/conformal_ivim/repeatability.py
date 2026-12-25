@@ -52,6 +52,12 @@ def bca_bootstrap_ci(
     seed: int = 42,
 ) -> tuple[float, float, float]:
     """Compute point estimate and BCa (bias-corrected and accelerated) bootstrap CI via ``PCG64``."""
+    conf = float(confidence)
+    if not (np.isfinite(conf) and 0.0 < conf < 1.0):
+        raise ValueError(f"`confidence` must be finite and strictly in (0, 1); got {confidence!r}.")
+    n_boot_int = int(n_boot)
+    if n_boot_int < 1:
+        raise ValueError(f"`n_boot` must be >= 1; got {n_boot!r}.")
     arr = np.asarray(samples, dtype=np.float64)
     n = arr.shape[0]
     theta_hat = float(stat_fn(arr))
@@ -59,8 +65,8 @@ def bca_bootstrap_ci(
         return theta_hat, theta_hat, theta_hat
 
     rng = np.random.Generator(np.random.PCG64(int(seed)))
-    boot_vals = np.empty(int(n_boot), dtype=np.float64)
-    for b_idx in range(int(n_boot)):
+    boot_vals = np.empty(n_boot_int, dtype=np.float64)
+    for b_idx in range(n_boot_int):
         idx = rng.integers(0, n, size=n)
         boot_vals[b_idx] = float(stat_fn(arr[idx]))
 
@@ -245,6 +251,13 @@ def evaluate_scan_rescan_scale(
     Accepts either ``(intervals_scan1, params_scan1, params_scan2)`` or
     ``(params_scan1, params_scan2, intervals_scan1)`` for ergonomic compatibility.
     """
+    alpha_val = float(alpha)
+    if not (np.isfinite(alpha_val) and 0.0 < alpha_val < 1.0):
+        raise ValueError(f"`alpha` must be finite and strictly in (0, 1); got {alpha!r}.")
+    n_boot_int = int(n_boot)
+    if n_boot_int < 1:
+        raise ValueError(f"`n_boot` must be >= 1; got {n_boot!r}.")
+
     lo, hi, p1, p2 = _unpack_intervals_and_params(intervals_scan1, params_scan1, params_scan2)
     n_vox, n_par = p1.shape
     if n_vox < 2:
@@ -255,8 +268,12 @@ def evaluate_scan_rescan_scale(
         names = default_names[:n_par] if n_par <= 3 else tuple(f"p{j}" for j in range(n_par))
     else:
         names = tuple(str(x) for x in param_names)
+        if len(names) != n_par:
+            raise ValueError(
+                f"`param_names` length ({len(names)}) must match number of parameters ({n_par})."
+            )
 
-    z_crit = float(norm.ppf(1.0 - float(alpha) / 2.0))
+    z_crit = float(norm.ppf(1.0 - alpha_val / 2.0))
     seed_int = int(seed)
     per_param: dict[str, dict[str, Any]] = {}
 
@@ -389,6 +406,12 @@ def run_precision_coverage_counterexample(
     n_vox = int(n_voxels)
     if n_vox < 20:
         raise ValueError(f"`n_voxels` must be >= 20; got {n_vox}.")
+    alpha_val = float(alpha)
+    if not (np.isfinite(alpha_val) and 0.0 < alpha_val < 1.0):
+        raise ValueError(f"`alpha` must be finite and strictly in (0, 1); got {alpha!r}.")
+    snr_val = float(snr)
+    if not (np.isfinite(snr_val) and snr_val > 0.0):
+        raise ValueError(f"`snr` must be finite and strictly positive; got {snr!r}.")
     seed_int = int(seed)
     rng = np.random.Generator(np.random.PCG64(seed_int))
 
