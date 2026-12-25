@@ -168,3 +168,35 @@ def test_fit_predict_volume_numpy_masked() -> None:
     assert np.isnan(out["D"][0, 0, 0])
     assert out["n_voxels_fitted"] == 17
     assert np.all(out["upper"][mask] >= out["lower"][mask])
+
+
+def test_repeatability_input_validation() -> None:
+    """Verify issue #24: validate confidence, alpha, n_boot, snr, and param_names length."""
+    from conformal_ivim import bca_bootstrap_ci
+
+    samples = np.arange(20.0)
+    for bad_conf in (0.0, 1.0, -0.1, float("nan")):
+        with pytest.raises(ValueError, match="confidence"):
+            bca_bootstrap_ci(samples, np.mean, confidence=bad_conf)
+    with pytest.raises(ValueError, match="n_boot"):
+        bca_bootstrap_ci(samples, np.mean, n_boot=0)
+
+    s1 = np.arange(10.0)
+    s2 = s1 + 0.1
+    lo = s1 - 0.5
+    hi = s1 + 0.5
+    with pytest.raises(ValueError, match="alpha"):
+        evaluate_scan_rescan_scale((lo, hi), s1, s2, alpha=0.0)
+    with pytest.raises(ValueError, match="alpha"):
+        evaluate_scan_rescan_scale((lo, hi), s1, s2, alpha=1.0)
+    with pytest.raises(ValueError, match="n_boot"):
+        evaluate_scan_rescan_scale((lo, hi), s1, s2, n_boot=0)
+    with pytest.raises(ValueError, match="param_names"):
+        evaluate_scan_rescan_scale((lo, hi), s1, s2, param_names=("D", "Dstar"))
+
+    with pytest.raises(ValueError, match="alpha"):
+        run_precision_coverage_counterexample(n_voxels=30, alpha=1.0)
+    with pytest.raises(ValueError, match="snr"):
+        run_precision_coverage_counterexample(n_voxels=30, snr=0.0)
+    with pytest.raises(ValueError, match="snr"):
+        run_precision_coverage_counterexample(n_voxels=30, snr=float("nan"))

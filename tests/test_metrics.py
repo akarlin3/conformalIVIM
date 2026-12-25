@@ -78,3 +78,28 @@ def test_sharpness_directional_and_conditional_diagnostics():
         snr=strata,
     )
     assert set(eval_res["parameters"].keys()) == {"D", "Dstar", "f"}
+
+
+def test_metrics_validation_and_nan_safe_terciles():
+    """Verify issue #24: shape checks, alpha validation, and NaN-tolerant regime_terciles."""
+    from conformal_ivim.metrics import empirical_coverage
+
+    with pytest.raises(ValueError, match="alpha"):
+        interval_score([0.0], [1.0], [0.5], alpha=0.0)
+    with pytest.raises(ValueError, match="alpha"):
+        interval_score([0.0], [1.0], [0.5], alpha=1.0)
+    with pytest.raises(ValueError, match="alpha"):
+        interval_score([0.0], [1.0], [0.5], alpha=float("nan"))
+
+    x = np.arange(10.0)
+    with pytest.raises(ValueError, match="identical shapes"):
+        empirical_coverage(x[:, None] - 0.1, x[:, None] + 0.1, x)
+    with pytest.raises(ValueError, match="identical shapes"):
+        directional_miss_rates(x[:, None] - 0.1, x[:, None] + 0.1, x)
+    with pytest.raises(ValueError, match="identical shapes"):
+        interval_score(x[:, None] - 0.1, x[:, None] + 0.1, x, alpha=0.1)
+
+    vals = np.array([1.0, 2.0, np.nan, 3.0, 4.0, 5.0, 6.0])
+    _, edges = regime_terciles(vals, n=3)
+    assert np.all(np.isfinite(edges))
+    assert edges[0] < edges[1]
