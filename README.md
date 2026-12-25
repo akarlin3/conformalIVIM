@@ -232,6 +232,41 @@ print("Flagged OOD fraction:", det["ood_fraction"], "| Repeat scan:", det["repea
 
 ---
 
+## Clinical MLOps: PACS-to-RTSTRUCT MONAI Deploy Pipeline (`v1.4.0`)
+
+`conformalIVIM` includes an optional, strictly isolated clinical deployment add-on (`conformal-ivim[deploy]`) that packages the conformal inference engine as a **MONAI Deploy Application Package (MAP)** connected to an **Orthanc DICOMweb** PACS server (`WADO-RS` / `STOW-RS`). Core `pip install conformal-ivim` remains strictly NumPy/SciPy-light, deterministic (`PCG64`), and PHI-free.
+
+### End-to-End Clinical Flow
+
+```text
+Orthanc PACS (WADO-RS)
+  -> MultiBDICOMLoaderOperator      (multi-b DWI + Siemens/GE/Philips tag fallbacks)
+  -> ConformalIVIMInferenceOperator (CQR intervals + VoxelOODDetector + DeploymentValidityMonitor)
+  -> ClinicalDICOMExportOperator    (Parametric Maps + RTSTRUCT contours + AuditAttestation JSON)
+  -> Orthanc PACS (STOW-RS)
+```
+
+### Quickstart (Local Smoke Demo & Dockerized Orthanc PACS)
+
+```bash
+# 1. Install optional clinical deployment dependencies
+pip install "conformal-ivim[deploy]"
+
+# 2. Run a 100% PHI-free synthetic PACS-to-RTSTRUCT smoke demo locally
+conformal-ivim deploy-demo --out ./deploy_demo_out
+
+# 3. Launch local Orthanc DICOMweb PACS + containerized MAP (see deploy/README.md)
+cd deploy && docker compose up -d orthanc
+conformal-ivim pacs-roundtrip \
+  --orthanc-url http://localhost:8042/dicom-web \
+  --study-uid "<StudyInstanceUID>" \
+  --series-uid "<SeriesInstanceUID>"
+```
+
+Outputs include standards-compliant DICOM Parametric Maps (`D_map`, `Dstar_map`, `f_map`, `D_ci_width`), a closed-planar DICOM `RTSTRUCT` (`OOD_Voxel_Alert` in `[255, 69, 0]` orange-red; `High_Uncertainty_D_CI` in `[212, 175, 55]` gold), and a timestamped `audit_log_<timestamp>.json` containing cryptographic `AuditAttestation` SHA-256 digests. See [`deploy/README.md`](deploy/README.md) for the complete clinical MLOps runbook.
+
+---
+
 ## Package Architecture
 
 ```text
@@ -241,10 +276,12 @@ conformalIVIM/
 ├── README.md
 ├── LICENSE
 ├── CITATION.cff
+├── deploy/                   # MONAI Deploy MAP Dockerfile, Orthanc docker-compose.yml & runbook
 ├── src/
 │   └── conformal_ivim/
 │       ├── __init__.py       # Clean top-level API (ConformalIVIM, AdaptiveConformalIVIM, VoxelOODDetector, ...)
-│       ├── cli.py            # `conformal-ivim demo` fast synthetic verification CLI
+│       ├── cli.py            # `conformal-ivim demo`, `audit`, `deploy-demo`, `pacs-roundtrip` CLI
+│       ├── deploy/           # Optional `[deploy]` MONAI Deploy MAP, DICOM/RTSTRUCT writers & Orthanc bridge
 │       ├── forward.py        # 1D bi-exp & 2D (b, TE) IVIM physics, Rician/nc-chi noise, CRLB
 │       ├── estimators.py     # Segmented-init bounded NLLS, 2D VarPro NLLS, GBR quantile regressor
 │       ├── conformal.py      # Split-conformal, CQR, Mondrian, weighted/localized/conditional CP

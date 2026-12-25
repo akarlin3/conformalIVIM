@@ -174,6 +174,52 @@ def build_parser() -> argparse.ArgumentParser:
     rep_p.add_argument("--seed", type=int, default=42, help="Deterministic PCG64 seed (default: 42).")
     rep_p.add_argument("--alpha", type=float, default=0.10, help="Miscoverage level (default: 0.10).")
     rep_p.add_argument("--json", action="store_true", help="Emit JSON output.")
+
+    deploy_demo_p = sub.add_parser(
+        "deploy-demo",
+        help="Generate synthetic multi-b DICOM DWI and run ConformalIVIMDeployApp locally.",
+    )
+    deploy_demo_p.add_argument(
+        "--out",
+        type=str,
+        default="./deploy_demo_out",
+        help="Output directory for synthetic DWI, Parametric Maps, RTSTRUCT, and audit log.",
+    )
+    deploy_demo_p.add_argument(
+        "--shape",
+        type=str,
+        default="32,32,8",
+        help="Synthetic volume shape X,Y,Z (default: 32,32,8).",
+    )
+    deploy_demo_p.add_argument("--alpha", type=float, default=0.10, help="Miscoverage level (default: 0.10).")
+    deploy_demo_p.add_argument("--ood-alpha", type=float, default=0.05, help="Voxel OOD alpha (default: 0.05).")
+    deploy_demo_p.add_argument("--seed", type=int, default=42, help="Deterministic PCG64 seed (default: 42).")
+    deploy_demo_p.add_argument("--json", action="store_true", help="Emit JSON summary.")
+
+    pacs_p = sub.add_parser(
+        "pacs-roundtrip",
+        help="Pull multi-b DWI from Orthanc DICOMweb, run MAP inference, and push Parametric Maps + RTSTRUCT back.",
+    )
+    pacs_p.add_argument(
+        "--orthanc-url",
+        type=str,
+        default="http://localhost:8042/dicom-web",
+        help="Orthanc DICOMweb base URL (default: http://localhost:8042/dicom-web).",
+    )
+    pacs_p.add_argument("--study-uid", type=str, required=True, help="DICOM StudyInstanceUID to pull.")
+    pacs_p.add_argument("--series-uid", type=str, required=True, help="DICOM SeriesInstanceUID to pull.")
+    pacs_p.add_argument(
+        "--work-dir",
+        type=str,
+        default="./pacs_roundtrip_work",
+        help="Local staging directory for WADO-RS pull and MAP outputs.",
+    )
+    pacs_p.add_argument("--username", type=str, default=None, help="Optional HTTP Basic Auth username.")
+    pacs_p.add_argument("--password", type=str, default=None, help="Optional HTTP Basic Auth password.")
+    pacs_p.add_argument("--alpha", type=float, default=0.10, help="Miscoverage level (default: 0.10).")
+    pacs_p.add_argument("--ood-alpha", type=float, default=0.05, help="Voxel OOD alpha (default: 0.05).")
+    pacs_p.add_argument("--seed", type=int, default=42, help="Deterministic PCG64 seed (default: 42).")
+    pacs_p.add_argument("--json", action="store_true", help="Emit JSON summary.")
     return parser
 
 
@@ -232,6 +278,96 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"truth_cov={res['empirical_truth_coverage']:.3f} vs "
                 f"retest_cov={res['empirical_scan_rescan_coverage']:.3f} "
                 f"(deficit={res['repeatability_coverage_deficit']:+.3f})"
+            )
+        return 0
+    if args.command == "deploy-demo":
+        from pathlib import Path
+
+        from conformal_ivim.deploy import (
+            ConformalIVIMDeployApp,
+            generate_synthetic_multib_dicom_series,
+        )
+
+        out_root = Path(args.out)
+        in_dir = out_root / "input_dwi"
+        map_out = out_root / "output_map"
+        shape_parts = tuple(int(x.strip()) for x in str(args.shape).split(","))
+        if len(shape_parts) != 3:
+            raise ValueError(f"--shape must have 3 comma-separated ints (X,Y,Z), got {args.shape!r}")
+        generate_synthetic_multib_dicom_series(in_dir, shape=shape_parts, seed=args.seed)
+        app = ConformalIVIMDeployApp(
+            alpha=args.alpha,
+            ood_alpha=args.ood_alpha,
+            seed=args.seed,
+        )
+        res = app.run_local(in_dir, map_out)
+        audit_rep = res["audit_report"]
+        summary = {
+            "output_dir": str(map_out),
+            "inference_seconds": round(float(res["inference_seconds"]), 4),
+            "ood_fraction": round(float(res["ood_fraction"]), 6),
+            "cohort_shift_fires": bool(res["shift_report"]["fires"]),
+            "audit_status": audit_rep.status,
+            "parametric_map_files": len(res["parametric_map_paths"]),
+            "rtstruct_path": str(res["rtstruct_path"]),
+            "audit_log_path": str(res["audit_log_path"]),
+            "input_sha256": audit_rep.attestation.input_sha256 if audit_rep.attestation else None,
+            "report_sha256": audit_rep.attestation.report_sha256 if audit_rep.attestation else None,
+        }
+        if getattr(args, "json", False):
+            print(json.dumps(summary, indent=2))
+        else:
+            lines = [
+                f"conformal-ivim v{__version__} | Clinical MONAI Deploy Demo (seed={args.seed})",
+                "=" * 78,
+                f"  Inference Latency      : {summary['inference_seconds']:.3f} s",
+                f"  OOD Flagged Fraction   : {summary['ood_fraction']:.4f}",
+                f"  Cohort Shift Fires     : {summary['cohort_shift_fires']}",
+                f"  Audit Status           : {summary['audit_status']}",
+                f"  Parametric Map Files   : {summary['parametric_map_files']}",
+                f"  RTSTRUCT Output        : {summary['rtstruct_path']}",
+                f"  Audit Attestation Log  : {summary['audit_log_path']}",
+                f"  Input SHA-256          : {summary['input_sha256']}",
+                f"  Report SHA-256         : {summary['report_sha256']}",
+                "=" * 78,
+            ]
+            print("\n".join(lines))
+        return 0
+    if args.command == "pacs-roundtrip":
+        from conformal_ivim.deploy import run_pacs_roundtrip
+
+        res = run_pacs_roundtrip(
+            orthanc_url=args.orthanc_url,
+            study_uid=args.study_uid,
+            series_uid=args.series_uid,
+            work_dir=args.work_dir,
+            username=args.username,
+            password=args.password,
+            alpha=args.alpha,
+            ood_alpha=args.ood_alpha,
+            seed=args.seed,
+        )
+        audit_rep = res["audit_report"]
+        summary = {
+            "orthanc_url": res["orthanc_url"],
+            "study_uid": res["study_uid"],
+            "series_uid": res["series_uid"],
+            "pulled_count": res["pulled_count"],
+            "pushed_count": res["pushed"]["uploaded_count"],
+            "inference_seconds": round(float(res["inference_seconds"]), 4),
+            "ood_fraction": round(float(res["ood_fraction"]), 6),
+            "audit_status": audit_rep.status,
+            "rtstruct_path": str(res["rtstruct_path"]),
+            "audit_log_path": str(res["audit_log_path"]),
+        }
+        if getattr(args, "json", False):
+            print(json.dumps(summary, indent=2))
+        else:
+            print(
+                f"conformal-ivim v{__version__} PACS Roundtrip Complete | "
+                f"pulled={summary['pulled_count']} | pushed={summary['pushed_count']} | "
+                f"latency={summary['inference_seconds']:.2f}s | OOD={summary['ood_fraction']:.3f} | "
+                f"status={summary['audit_status']} | audit={summary['audit_log_path']}"
             )
         return 0
     parser.print_help(sys.stdout)

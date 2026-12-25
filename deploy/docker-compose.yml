@@ -1,0 +1,44 @@
+services:
+  orthanc:
+    image: orthancteam/orthanc:latest
+    container_name: conformal-ivim-orthanc
+    ports:
+      - "8042:8042" # Orthanc Web UI + DICOMweb (/dicom-web)
+      - "4242:4242" # DICOM DIMSE (C-STORE / C-FIND / C-MOVE)
+    environment:
+      ORTHANC__NAME: "conformalIVIM-Local-PACS"
+      ORTHANC__AUTHENTICATION_ENABLED: "false"
+      ORTHANC__DICOM_WEB__ENABLE: "true"
+      ORTHANC__DICOM_WEB__ROOT: "/dicom-web/"
+      ORTHANC__DICOM_WEB__ENABLE_WADO: "true"
+      ORTHANC__DICOM_WEB__WADO_ROOT: "/wado"
+      ORTHANC__DICOM_WEB__SSL: "false"
+    volumes:
+      - orthanc_db:/var/lib/orthanc/db
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8042/system || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  conformal-ivim-map:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: conformal-ivim-map:1.4.0
+    container_name: conformal-ivim-map
+    depends_on:
+      orthanc:
+        condition: service_healthy
+    environment:
+      ORTHANC_DICOMWEB_URL: "http://orthanc:8042/dicom-web"
+      MONAI_INPUTPATH: "/var/monai/input"
+      MONAI_OUTPUTPATH: "/var/monai/output"
+    volumes:
+      - ./data/input:/var/monai/input
+      - ./data/output:/var/monai/output
+    profiles:
+      - map
+
+volumes:
+  orthanc_db:

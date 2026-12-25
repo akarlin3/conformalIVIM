@@ -26,7 +26,7 @@ from conformal_ivim.cli import main
 
 def test_v130_mit_license_isolation() -> None:
     pyproject_text = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "1.3.0"' in pyproject_text
+    assert 'version = "1.4.0"' in pyproject_text
     assert "sextant-core" not in pyproject_text
     assert "sextant-ivim" not in pyproject_text
     assert "sextant_core" not in pyproject_text
