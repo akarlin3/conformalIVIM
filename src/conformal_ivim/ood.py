@@ -291,9 +291,10 @@ class VoxelOODDetector:
             d2_in = np.einsum("ni,ij,nj->n", Z, self.inv_cov_, Z)
             n = Z.shape[0]
             if n > Z.shape[1] + 3:
-                nm1_sq = float((n - 1) * (n - 1))
+                nm1 = float(n - 1)
+                nm1_sq = nm1 * nm1
                 denom = np.clip(1.0 - (float(n) / nm1_sq) * d2_in, 1e-3, None)
-                d2_loo = (float(n * (n - 2)) / nm1_sq) * (d2_in / denom)
+                d2_loo = (float(n * n * (n - 2)) / (nm1_sq * nm1)) * (d2_in / denom)
                 maha = np.sqrt(np.maximum(d2_loo, 0.0))
             else:
                 maha = np.sqrt(np.maximum(d2_in, 0.0))
