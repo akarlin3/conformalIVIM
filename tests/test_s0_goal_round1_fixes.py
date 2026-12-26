@@ -61,3 +61,45 @@ def test_ci_07_shift_monitor_requires_two_samples() -> None:
     one_row = (0.2 * np.exp(-b * 0.02) + 0.8 * np.exp(-b * 0.001))[None, :]
     with pytest.raises(ValueError, match="at least 2"):
         DeploymentValidityMonitor().fit(one_row, b=b)
+
+
+def test_ci_09_loo_maha_exact_and_monitor_reexport() -> None:
+    from conformal_ivim.monitor import VoxelOODDetector as MonitorVoxelOODDetector
+
+    assert MonitorVoxelOODDetector is VoxelOODDetector
+
+    rng = np.random.default_rng(7)
+    n, p = 20, 2
+    X = rng.normal(size=(n, p))
+    resid = np.abs(rng.normal(size=n))
+    mon = DeploymentValidityMonitor(fpr=0.05, n_null=32, seed=0).fit(X, cal_resid=resid)
+
+    Z = (X - mon.mu_) / mon.sd_
+    brute = np.empty(n, dtype=float)
+    for i in range(n):
+        mask = np.ones(n, dtype=bool)
+        mask[i] = False
+        Zm = Z[mask]
+        mu_m = Zm.mean(axis=0)
+        cov_m = np.atleast_2d(np.cov(Zm, rowvar=False)) + np.eye(p) * 1e-6
+        diff = Z[i] - mu_m
+        brute[i] = np.sqrt(float(diff @ np.linalg.inv(cov_m) @ diff))
+    np.testing.assert_allclose(mon.cal_maha_, brute, rtol=1e-4, atol=1e-4)
+
+    # Verify VoxelOODDetector uses the same unbiased LOO prefactor on features
+    feat9 = rng.normal(size=(25, 9))
+    resid9 = np.abs(rng.normal(size=25))
+    det = VoxelOODDetector(alpha_ood=0.05, seed=0)
+    raw = det._raw_components_from_signals(feat9, resid9, b=det.b, is_calibration=True)
+    Zd = (feat9 - det.feat_mu_) / det.feat_sd_
+    brute_d = np.empty(25, dtype=float)
+    for i in range(25):
+        mask = np.ones(25, dtype=bool)
+        mask[i] = False
+        Zm = Zd[mask]
+        mu_m = Zm.mean(axis=0)
+        cov_m = np.atleast_2d(np.cov(Zm, rowvar=False)) + np.eye(9) * 1e-5
+        diff = Zd[i] - mu_m
+        brute_d[i] = np.sqrt(float(diff @ np.linalg.inv(cov_m) @ diff))
+    np.testing.assert_allclose(raw["mahalanobis"], brute_d, rtol=1e-3, atol=1e-3)
+
