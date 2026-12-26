@@ -321,3 +321,51 @@ def test_online_nan_intervals_counted_as_miscovered():
     np.testing.assert_array_equal(rec["coverage_t"], np.zeros(Y_te.shape[1]))
     np.testing.assert_array_equal(rec["err_t"], np.ones(Y_te.shape[1]))
 
+
+def test_conformal_pid_cqr_conservative_band_allows_negative_quantiles() -> None:
+    """Verify issue #4: negative CQR base_quantiles_ must not invert min_q floor positive."""
+
+    class _ConservativeQuantileEstimator:
+        def fit(self, X, Y):
+            return self
+
+        def predict(self, X):
+            return np.zeros((np.atleast_2d(np.asarray(X, dtype=float)).shape[0], 1))
+
+        def predict_interval(self, X, alpha=0.10):
+            n = np.atleast_2d(np.asarray(X, dtype=float)).shape[0]
+            return np.full((n, 1), -3.0), np.full((n, 1), 3.0)
+
+    rng = _pcg_rng(707)
+    X_tr = np.zeros((20, 2), dtype=float)
+    Y_tr = np.zeros((20, 1), dtype=float)
+    X_cal = np.zeros((100, 2), dtype=float)
+    Y_cal = rng.uniform(-1.0, 1.0, size=(100, 1))
+    X_test = np.zeros((5, 2), dtype=float)
+
+    pid = AdaptiveConformalIVIM(
+        estimator=_ConservativeQuantileEstimator(),
+        base_method="cqr",
+        method="conformal_pid",
+        alpha=0.10,
+        gamma=0.10,
+        ki=0.0,
+        kd=0.0,
+        random_state=707,
+    ).fit_calibrate(X_tr, Y_tr, X_cal, Y_cal, fit_monitor=False)
+
+    base_q = float(pid.base_quantiles_[0])
+    assert base_q < -1.5
+
+    lo0, hi0 = pid.predict_interval(X_test)
+    w_before = float(np.mean(hi0 - lo0))
+
+    rec = pid.update(np.zeros((20, 2), dtype=float), np.zeros((20, 1), dtype=float))
+    q_after = float(rec["quantiles_t"][0])
+    lo1, hi1 = pid.predict_interval(X_test)
+    w_after = float(np.mean(hi1 - lo1))
+
+    assert q_after < 0.0
+    assert q_after <= base_q
+    assert w_after <= w_before
+    assert np.all(hi1 >= lo1)

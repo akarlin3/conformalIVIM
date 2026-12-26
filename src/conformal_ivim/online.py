@@ -520,7 +520,13 @@ class AdaptiveConformalIVIM:
             # Decay surrogate shift offset once true ground-truth labels arrive
             self.shift_offset_ = 0.5 * self.shift_offset_
 
-            min_q = -0.5 * self.base_quantiles_ if self.conformal_.method_ == "cqr" else np.zeros(P)
+            # Signed CQR scores can be arbitrarily negative when the base quantile band
+            # is conservative; predict_interval guards against crossing.
+            min_q = (
+                np.full(P, -np.inf, dtype=float)
+                if self.conformal_.method_ == "cqr"
+                else np.zeros(P, dtype=float)
+            )
             self.quantiles_t_ = np.maximum(
                 scorecaster_q + self.prop_offset_ + i_term + self.shift_offset_, min_q
             )
