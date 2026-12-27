@@ -73,6 +73,17 @@ def split_conformal(
     return test_pred - q, test_pred + q, q
 
 
+def _clamp_non_crossing(
+    lo: np.ndarray, hi: np.ndarray
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Collapse inverted intervals (``lo > hi``) to their midpoint."""
+    crossed = lo > hi
+    if not np.any(crossed):
+        return lo, hi
+    mid = 0.5 * (lo + hi)
+    return np.where(crossed, mid, lo), np.where(crossed, mid, hi)
+
+
 def cqr(
     cal_lo, cal_hi, cal_true, test_lo, test_hi, alpha: float
 ) -> Tuple[np.ndarray, np.ndarray, float]:
@@ -81,7 +92,7 @@ def cqr(
     Calibration signed conformity score:
         ``E_i = max(q_lo(X_i) - Y_i, Y_i - q_hi(X_i))``.
     Calibrated prediction band:
-        ``[test_lo - q, test_hi + q]``.
+        ``[test_lo - q, test_hi + q]`` (collapsed to the midpoint when crossed).
     """
     cal_lo = np.asarray(cal_lo, dtype=float)
     cal_hi = np.asarray(cal_hi, dtype=float)
@@ -90,7 +101,8 @@ def cqr(
     test_hi = np.asarray(test_hi, dtype=float)
     scores = np.maximum(cal_lo - cal_true, cal_true - cal_hi)
     q = conformal_quantile(scores, alpha)
-    return test_lo - q, test_hi + q, q
+    lo, hi = _clamp_non_crossing(test_lo - q, test_hi + q)
+    return lo, hi, q
 
 
 def mondrian_split(
@@ -140,8 +152,7 @@ def mondrian_cqr(
         cm, tm = cal_strata == s, test_strata == s
         scores = np.maximum(cal_lo[cm] - cal_true[cm], cal_true[cm] - cal_hi[cm])
         q = conformal_quantile(scores, alpha)
-        lo[tm] = test_lo[tm] - q
-        hi[tm] = test_hi[tm] + q
+        lo[tm], hi[tm] = _clamp_non_crossing(test_lo[tm] - q, test_hi[tm] + q)
     return lo, hi
 
 
@@ -602,6 +613,9 @@ class ConformalIVIM:
                 test_lo, test_hi = self._predict_base_quantiles(X_test, self.alpha)
                 lower = test_lo - q_used[None, :]
                 upper = test_hi + q_used[None, :]
+
+        if self.method_ != "split":
+            lower, upper = _clamp_non_crossing(lower, upper)
 
         if self.clip_bounds is not None:
             lower = lower.copy()

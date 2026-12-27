@@ -14,6 +14,7 @@ from conformal_ivim.conformal import (
     empirical_coverage,
     interval_width,
     localized_conformal,
+    mondrian_cqr,
     split_conformal,
     weighted_conformal_quantile,
     weighted_split_conformal,
@@ -219,3 +220,68 @@ def test_conformal_ivim_cqr_default_and_dict_output():
     )
     for name in ("D", "Dstar", "f"):
         assert summary["parameters"][name]["abs_coverage_gap"] < 0.045
+
+
+def test_cqr_and_mondrian_cqr_collapse_inverted_intervals():
+    rng = np.random.default_rng(0)
+    cal_true = rng.uniform(-1.0, 1.0, 100)
+    lo, hi, q = cqr(
+        np.full(100, -10.0),
+        np.full(100, 10.0),
+        cal_true,
+        np.array([0.0]),
+        np.array([1.0]),
+        alpha=0.10,
+    )
+    assert q < 0.0
+    np.testing.assert_allclose(lo, [0.5])
+    np.testing.assert_allclose(hi, [0.5])
+    assert np.all(hi >= lo)
+
+    cal_strata = np.array([0] * 100 + [1] * 100)
+    cal_lo = np.concatenate([np.full(100, -10.0), np.zeros(100)])
+    cal_hi = np.concatenate([np.full(100, 10.0), np.ones(100)])
+    cal_y = np.concatenate([cal_true, np.full(100, 5.0)])
+    m_lo, m_hi = mondrian_cqr(
+        cal_lo,
+        cal_hi,
+        cal_y,
+        cal_strata,
+        np.array([0.0, 0.0]),
+        np.array([1.0, 1.0]),
+        np.array([0, 1]),
+        alpha=0.10,
+    )
+    assert np.all(m_hi >= m_lo)
+    np.testing.assert_allclose(m_lo[0], 0.5)
+    np.testing.assert_allclose(m_hi[0], 0.5)
+    assert m_hi[1] > m_lo[1] + 2.0
+
+    # ConformalIVIM wrapper with crossing base quantiles and negative q across all modes
+    class _CrossingCQR:
+        def fit(self, X, Y):
+            return self
+
+        def predict_interval(self, X, alpha=0.10):
+            n = X.shape[0]
+            if X[0, 0] == 0.0:
+                return np.full((n, 1), -10.0), np.full((n, 1), 10.0)
+            return np.full((n, 1), 2.0), np.full((n, 1), 1.0)
+
+    X_cal = np.zeros((40, 2))
+    Y_cal = np.zeros(40)
+    strata_cal = np.zeros(40, dtype=int)
+    model = ConformalIVIM(estimator=_CrossingCQR(), alpha=0.10, method="cqr")
+    model.fit_calibrate(X_cal, Y_cal, X_cal, Y_cal, strata=strata_cal)
+    assert model.quantiles_[0] == -10.0
+
+    for kwargs in (
+        {},
+        {"strata": np.zeros(5, dtype=int)},
+        {"weights_cal": np.ones(40), "weights_test": np.ones(5)},
+    ):
+        out = model.predict_interval(np.ones((5, 2)), return_dict=True, **kwargs)
+        np.testing.assert_allclose(out["lower"], 1.5)
+        np.testing.assert_allclose(out["upper"], 1.5)
+        assert np.all(out["width"] == 0.0)
+

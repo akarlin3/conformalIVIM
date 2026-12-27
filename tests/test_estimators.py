@@ -93,3 +93,20 @@ def test_quantile_regressor_fit_and_predict_interval():
     assert lo.shape == (40, 3)
     assert hi.shape == (40, 3)
     assert np.mean(hi >= lo) > 0.95
+
+
+def test_quantile_regressor_sorts_crossing_quantiles():
+    class _ConstPred:
+        def __init__(self, val: float) -> None:
+            self.val = val
+
+        def predict(self, X: np.ndarray) -> np.ndarray:
+            return np.full(X.shape[0], self.val, dtype=float)
+
+    qreg = IVIMQuantileRegressor(quantile_levels=(0.05, 0.95))
+    qreg.n_outputs_ = 1
+    qreg.models_ = {(0, 0.05): _ConstPred(2.5), (0, 0.95): _ConstPred(1.5)}
+    lo, hi = qreg.predict_interval(np.zeros((3, 2)), alpha=0.10)
+    np.testing.assert_allclose(lo, 1.5)
+    np.testing.assert_allclose(hi, 2.5)
+    assert np.all(hi >= lo)
