@@ -200,3 +200,72 @@ def test_repeatability_input_validation() -> None:
         run_precision_coverage_counterexample(n_voxels=30, snr=0.0)
     with pytest.raises(ValueError, match="snr"):
         run_precision_coverage_counterexample(n_voxels=30, snr=float("nan"))
+
+
+def test_fit_predict_volume_mask_and_signal_normalization() -> None:
+    """Verify issue #8: NaN/negative mask voxels are excluded and external splits share b0 scaling."""
+    b = np.array([0.0, 20.0, 50.0, 150.0, 400.0, 800.0])
+    rng = np.random.Generator(np.random.PCG64(7))
+    d_c = rng.uniform(0.5e-3, 2.5e-3, size=40)
+    ds_c = rng.uniform(10.0e-3, 80.0e-3, size=40)
+    f_c = rng.uniform(0.05, 0.35, size=40)
+    cal_params = np.column_stack([d_c, ds_c, f_c])
+    cal_unit = simulate_ivim_signal(b, D=d_c, Dstar=ds_c, f=f_c, snr=40.0, rng=rng)
+
+    d_t = rng.uniform(0.5e-3, 2.5e-3, size=50)
+    ds_t = rng.uniform(10.0e-3, 80.0e-3, size=50)
+    f_t = rng.uniform(0.05, 0.35, size=50)
+    train_params = np.column_stack([d_t, ds_t, f_t])
+    train_unit = simulate_ivim_signal(b, D=d_t, Dstar=ds_t, f=f_t, snr=40.0, rng=rng)
+
+    test_sig = simulate_ivim_signal(b, D=1.1e-3, Dstar=30.0e-3, f=0.18, snr=40.0, rng=rng)
+    dwi = np.broadcast_to(test_sig, (2, 2, 1, b.size)).copy()
+    mask = np.array([[[np.nan], [-1.0]], [[0.0], [1.0]]], dtype=np.float64)
+
+    out_split_unit = fit_predict_volume(
+        dwi, b, mask=mask, method="split", cal_signals=cal_unit, cal_params=cal_params, seed=42
+    )
+    assert out_split_unit["n_voxels_fitted"] == 1
+    assert np.isnan(out_split_unit["D"][0, 0, 0])
+    assert np.isnan(out_split_unit["D"][0, 1, 0])
+    assert np.isnan(out_split_unit["D"][1, 0, 0])
+    assert np.isfinite(out_split_unit["D"][1, 1, 0])
+
+    s0_scale = 512.0
+    out_split_scaled = fit_predict_volume(
+        dwi * s0_scale,
+        b,
+        mask=mask,
+        method="split",
+        cal_signals=cal_unit * s0_scale,
+        cal_params=cal_params,
+        seed=42,
+    )
+    np.testing.assert_allclose(out_split_scaled["lower"], out_split_unit["lower"], rtol=1e-10, atol=1e-12, equal_nan=True)
+    np.testing.assert_allclose(out_split_scaled["upper"], out_split_unit["upper"], rtol=1e-10, atol=1e-12, equal_nan=True)
+
+    out_cqr_unit = fit_predict_volume(
+        dwi,
+        b,
+        mask=mask,
+        method="cqr",
+        cal_signals=cal_unit,
+        cal_params=cal_params,
+        train_signals=train_unit,
+        train_params=train_params,
+        seed=42,
+    )
+    out_cqr_scaled = fit_predict_volume(
+        dwi * s0_scale,
+        b,
+        mask=mask,
+        method="cqr",
+        cal_signals=cal_unit * s0_scale,
+        cal_params=cal_params,
+        train_signals=train_unit * s0_scale,
+        train_params=train_params,
+        seed=42,
+    )
+    np.testing.assert_allclose(out_cqr_scaled["lower"], out_cqr_unit["lower"], rtol=1e-10, atol=1e-12, equal_nan=True)
+    np.testing.assert_allclose(out_cqr_scaled["upper"], out_cqr_unit["upper"], rtol=1e-10, atol=1e-12, equal_nan=True)
+

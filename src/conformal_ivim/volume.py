@@ -137,7 +137,8 @@ def fit_predict_volume(
     if mask is None:
         mask_arr = np.ones(spatial_shape, dtype=bool)
     else:
-        mask_arr = np.asarray(_load_array_or_nifti(mask), dtype=bool)
+        m_raw = _load_array_or_nifti(mask)
+        mask_arr = np.isfinite(m_raw) & (m_raw > 0)
         if mask_arr.shape != spatial_shape:
             raise ValueError(f"`mask` shape {mask_arr.shape} must match spatial shape {spatial_shape}.")
 
@@ -146,10 +147,18 @@ def fit_predict_volume(
     if n_vox == 0:
         raise ValueError("ROI mask contains zero True voxels.")
 
-    # Normalize each voxel by b_min signal so calibration & inference share unit S0 scale.
+    # Normalize each voxel/curve by b_min signal so calibration, training, & inference share unit S0 scale.
     b0_idx = int(np.argmin(b_arr))
-    s0_vox = np.maximum(flat_sig[:, b0_idx : b0_idx + 1], 1e-12)
-    flat_norm = flat_sig / s0_vox
+
+    def _norm_b0(arr: np.ndarray) -> np.ndarray:
+        if arr.ndim != 2 or arr.shape[1] != b_arr.size:
+            raise ValueError(
+                f"Signal array must have shape (N, {b_arr.size}); got {arr.shape}."
+            )
+        s0 = np.maximum(arr[:, b0_idx : b0_idx + 1], 1e-12)
+        return arr / s0
+
+    flat_norm = _norm_b0(flat_sig)
 
     rng = np.random.Generator(np.random.PCG64(int(seed)))
     if cal_signals is None or cal_params is None:
@@ -159,7 +168,7 @@ def fit_predict_volume(
         cal_params_arr = np.column_stack([d_c, ds_c, f_c])
         cal_sig_arr = simulate_ivim_signal(b_arr, D=d_c, Dstar=ds_c, f=f_c, snr=snr, noise="rician", rng=rng)
     else:
-        cal_sig_arr = np.asarray(cal_signals, dtype=np.float64)
+        cal_sig_arr = _norm_b0(np.asarray(cal_signals, dtype=np.float64))
         cal_params_arr = np.asarray(cal_params, dtype=np.float64)
 
     nlls = NLLSEstimator(b=b_arr)
@@ -175,7 +184,7 @@ def fit_predict_volume(
                 b_arr, D=d_t, Dstar=ds_t, f=f_t, snr=snr, noise="rician", rng=rng
             )
         else:
-            train_sig_arr = np.asarray(train_signals, dtype=np.float64)
+            train_sig_arr = _norm_b0(np.asarray(train_signals, dtype=np.float64))
             train_params_arr = np.asarray(train_params, dtype=np.float64)
         cp = ConformalIVIM(method="cqr", alpha=alpha, b=b_arr, random_state=int(seed))
         cp.fit_calibrate(train_sig_arr, train_params_arr, cal_sig_arr, cal_params_arr)
