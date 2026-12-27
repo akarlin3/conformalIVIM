@@ -344,4 +344,7 @@ class IVIMQuantileRegressor:
         hi = np.column_stack(
             [self.predict_quantile(X_arr, j, q_hi) for j in range(n_out)]
         )
+        crossed = lo > hi
+        if np.any(crossed):
+            lo, hi = np.where(crossed, hi, lo), np.where(crossed, lo, hi)
         return lo, hi
