@@ -414,3 +414,41 @@ def test_conformal_pid_cqr_conservative_band_allows_negative_quantiles() -> None
     assert q_after <= base_q
     assert w_after <= w_before
     assert np.all(hi1 >= lo1)
+
+
+def test_aci_conformal_preserves_infinite_quantile_under_shift() -> None:
+    """Verify issue #3: ACI emits +/-inf intervals instead of clamping to max(cal_scores)."""
+    from conformal_ivim.conformal import aci_conformal
+
+    cal_pred = np.zeros(5, dtype=float)
+    cal_true = np.array([0.1, 0.2, 0.3, 0.4, 0.5], dtype=float)
+    stream_pred = np.zeros(100, dtype=float)
+    stream_true = np.ones(100, dtype=float)
+
+    lo, hi, alpha_trace = aci_conformal(
+        cal_pred, cal_true, stream_pred, stream_true, alpha=0.10, gamma=0.05
+    )
+    assert np.any(np.isneginf(lo)) and np.any(np.isposinf(hi))
+    coverage = float(np.mean((lo <= stream_true) & (stream_true <= hi)))
+    assert 0.85 <= coverage <= 0.95
+    assert np.all(alpha_trace >= -0.05)
+
+    # Larger step size crosses alpha_t < 0; keeping [-gamma, 1 + gamma] preserves long-run coverage.
+    lo_big, hi_big, trace_big = aci_conformal(
+        np.zeros(20, dtype=float),
+        np.linspace(0.01, 0.2, 20),
+        np.zeros(200, dtype=float),
+        np.ones(200, dtype=float),
+        alpha=0.10,
+        gamma=0.50,
+    )
+    assert np.any(trace_big < 0.0)
+    cov_big = float(np.mean((lo_big <= 1.0) & (1.0 <= hi_big)))
+    assert 0.85 <= cov_big <= 0.95
+
+    # Persistent NaN targets stay bounded at -gamma.
+    _, _, trace_nan = aci_conformal(
+        cal_pred, cal_true, np.zeros(50), np.full(50, np.nan), alpha=0.10, gamma=0.05
+    )
+    assert float(np.min(trace_nan)) == pytest.approx(-0.05)
+

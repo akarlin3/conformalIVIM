@@ -262,7 +262,7 @@ def aci_conformal(
     """Online Adaptive Conformal Inference (ACI; Gibbs & Candès, 2021).
 
     Tracks time-varying effective miscoverage ``alpha_t`` via online gradient updates
-    ``alpha_{t+1} = clip(alpha_t + gamma * (alpha - err_t), 1e-4, 1 - 1e-4)`` against a
+    ``alpha_{t+1} = clip(alpha_t + gamma * (alpha - err_t), -gamma, 1 + gamma)`` against a
     calibration score buffer, returning ``(lower, upper, alpha_trace)``.
     """
     cal_scores = np.abs(np.asarray(cal_true, dtype=float) - np.asarray(cal_pred, dtype=float))
@@ -273,16 +273,17 @@ def aci_conformal(
     hi = np.empty(n_stream, dtype=float)
     alpha_trace = np.empty(n_stream, dtype=float)
     alpha_t = float(alpha)
+    gamma_f = float(gamma)
+    alpha_f = float(alpha)
+    lo_bound = -abs(gamma_f)
+    hi_bound = 1.0 + abs(gamma_f)
     for t in range(n_stream):
         alpha_trace[t] = alpha_t
         q_t = conformal_quantile(cal_scores, alpha_t)
-        if not np.isfinite(q_t):
-            finite_cal = cal_scores[np.isfinite(cal_scores)]
-            q_t = float(np.max(finite_cal)) if finite_cal.size else np.inf
         lo[t] = s_pred[t] - q_t
         hi[t] = s_pred[t] + q_t
         err_t = 0.0 if (lo[t] <= s_true[t] <= hi[t]) else 1.0
-        alpha_t = float(np.clip(alpha_t + float(gamma) * (float(alpha) - err_t), 1e-4, 1.0 - 1e-4))
+        alpha_t = float(np.clip(alpha_t + gamma_f * (alpha_f - err_t), lo_bound, hi_bound))
     return lo, hi, alpha_trace
 
 
