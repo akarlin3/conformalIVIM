@@ -583,10 +583,11 @@ class AdaptiveConformalIVIM:
         maha_excess = 0.0
         resid_excess = 0.0
 
+        mon = monitor if monitor is not None else getattr(self, "monitor_", None)
+
         if isinstance(shift_or_signals, dict):
             report = shift_or_signals
         elif np.ndim(shift_or_signals) >= 2:
-            mon = monitor if monitor is not None else getattr(self, "monitor_", None)
             if mon is None:
                 raise ValueError(
                     "Pass a fitted `monitor=DeploymentValidityMonitor(...)` or calibrate with "
@@ -601,8 +602,8 @@ class AdaptiveConformalIVIM:
             resid_info = report.get("resid", {})
 
             # Compute batch effect-size drift relative to calibration distribution
-            if "score_test" in maha_info and hasattr(self, "monitor_") and self.monitor_ is not None:
-                cal_m = self.monitor_.cal_maha_
+            if "score_test" in maha_info and mon is not None and hasattr(mon, "cal_maha_"):
+                cal_m = mon.cal_maha_
                 stat_m_raw = float(maha_info["stat"])
                 if not (np.isfinite(stat_m_raw) and np.all(np.isfinite(cal_m))):
                     maha_excess = float("inf")

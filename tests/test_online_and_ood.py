@@ -200,6 +200,51 @@ def test_label_free_shift_score_widens_intervals_with_deployment_monitor():
         assert np.all(w_widened > w_after_in)
 
 
+def test_update_from_shift_score_uses_explicit_monitor_cal_maha():
+    rng = _pcg_rng(309)
+    X_train, Y_train = _sample_fraction(rng, 120, snr=35.0)
+    X_cal, Y_cal = _sample_fraction(rng, 100, snr=35.0)
+    X_drift, _ = _sample_fraction(rng, 50, snr=7.0, d_shift=0.6e-3)
+
+    monitor_a = DeploymentValidityMonitor(fpr=0.05, n_null=60, seed=1).fit_signals(X_cal)
+    monitor_b = DeploymentValidityMonitor(fpr=0.05, n_null=60, seed=2).fit_signals(X_cal)
+    # Offset monitor_a and monitor_b reference distributions so reading the wrong one is unmistakable
+    monitor_a.cal_maha_ = monitor_a.cal_maha_ + 100.0
+    monitor_b.cal_maha_ = np.linspace(0.5, 1.5, monitor_b.cal_maha_.size)
+
+    report_b = monitor_b.evaluate_signals(X_drift)
+    expected_maha_excess = max(
+        0.0,
+        (float(report_b["maha"]["stat"]) - float(np.mean(monitor_b.cal_maha_)))
+        / (float(np.std(monitor_b.cal_maha_)) + 1e-12),
+    )
+
+    # Case 1: self.monitor_ is None (fit_monitor=False) with explicit monitor=monitor_b
+    cp_no_mon = AdaptiveConformalIVIM(
+        estimator=_FastBiasedPointEstimator(),
+        base_method="split",
+        alpha=0.10,
+        method="aci",
+        random_state=11,
+    ).fit_calibrate(X_train, Y_train, X_cal, Y_cal, fit_monitor=False)
+    rec_dict = cp_no_mon.update_from_shift_score(report_b, monitor=monitor_b)
+    assert np.isclose(rec_dict["maha_excess"], expected_maha_excess, rtol=1e-10, atol=1e-12)
+
+    # Case 2: self.monitor_ is monitor_a, explicit monitor=monitor_b must override it
+    cp_mon_a = AdaptiveConformalIVIM(
+        estimator=_FastBiasedPointEstimator(),
+        base_method="split",
+        alpha=0.10,
+        method="aci",
+        monitor=monitor_a,
+        random_state=11,
+    ).fit_calibrate(X_train, Y_train, X_cal, Y_cal, fit_monitor=False)
+    rec_sig = cp_mon_a.update_from_shift_score(X_drift, monitor=monitor_b)
+    assert np.isclose(rec_sig["maha_excess"], expected_maha_excess, rtol=1e-10, atol=1e-12)
+    rec_rep = cp_mon_a.update_from_shift_score(report_b, monitor=monitor_b)
+    assert np.isclose(rec_rep["maha_excess"], expected_maha_excess, rtol=1e-10, atol=1e-12)
+
+
 def test_voxel_ood_detector_finite_sample_fpr_and_corruption_power():
     rng = _pcg_rng(404)
     X_train, Y_train = _sample_fraction(rng, 160, snr=32.0)
