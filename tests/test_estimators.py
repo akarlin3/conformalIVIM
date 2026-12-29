@@ -110,3 +110,34 @@ def test_quantile_regressor_sorts_crossing_quantiles():
     np.testing.assert_allclose(lo, 1.5)
     np.testing.assert_allclose(hi, 2.5)
     assert np.all(hi >= lo)
+
+
+def test_fit_nlls_enforces_dstar_ge_d_on_overlapping_bounds():
+    rng = np.random.default_rng(7)
+    clean = ivim_signal(DEFAULT_B_VALUES, D=3.5e-3, Dstar=3.8e-3, f=0.25, S0=1.0)
+    for _ in range(50):
+        noisy = clean + rng.normal(0.0, 0.02, size=clean.shape)
+        est = fit_nlls(noisy, DEFAULT_B_VALUES)
+        assert est["Dstar"] >= est["D"] - 1e-12
+        assert 0.1e-3 <= est["D"] <= 4.0e-3
+        assert 3.0e-3 <= est["Dstar"] <= 300.0e-3
+
+
+def test_fit_nlls_validates_signal_b_shapes_and_tail_rank():
+    with pytest.raises(ValueError, match="equal length"):
+        fit_nlls(np.ones(5), DEFAULT_B_VALUES)
+    with pytest.raises(ValueError, match="1D"):
+        fit_nlls(np.ones((2, DEFAULT_B_VALUES.size)), DEFAULT_B_VALUES)
+    with pytest.raises(ValueError, match="1D"):
+        fit_nlls(np.ones(DEFAULT_B_VALUES.size), DEFAULT_B_VALUES[None, :])
+    with pytest.raises(ValueError, match="finite"):
+        b_bad = DEFAULT_B_VALUES.copy()
+        b_bad[-1] = np.nan
+        fit_nlls(np.ones_like(b_bad), b_bad)
+
+    # Duplicate high-b values should not raise RankWarning or fail initialization
+    b_dup = np.array([0.0, 20.0, 50.0, 200.0, 200.0])
+    sig_dup = ivim_signal(b_dup, D=1.0e-3, Dstar=20.0e-3, f=0.15, S0=1.0)
+    est = fit_nlls(sig_dup, b_dup)
+    assert np.isfinite(est["D"]) and np.isfinite(est["Dstar"]) and np.isfinite(est["f"])
+    assert est["Dstar"] >= est["D"] - 1e-12
