@@ -45,6 +45,17 @@ def fit_nlls(signal, b=DEFAULT_B_VALUES, return_s0: bool = False) -> Dict[str, f
     """
     signal = np.asarray(signal, dtype=float)
     b = np.asarray(b, dtype=float)
+    if signal.ndim != 1:
+        raise ValueError(f"signal must be a 1D array; got shape {signal.shape}.")
+    if b.ndim != 1:
+        raise ValueError(f"b must be a 1D array; got shape {b.shape}.")
+    if signal.size == 0 or signal.size != b.size:
+        raise ValueError(
+            f"signal and b must be non-empty 1D arrays of equal length; "
+            f"got shapes {signal.shape} and {b.shape}."
+        )
+    if not np.all(np.isfinite(b)):
+        raise ValueError("b must contain only finite values.")
     if not np.all(np.isfinite(signal)):
         out = {"D": float("nan"), "Dstar": float("nan"), "f": float("nan")}
         if return_s0:
@@ -59,35 +70,68 @@ def fit_nlls(signal, b=DEFAULT_B_VALUES, return_s0: bool = False) -> Dict[str, f
         return out
 
     tail = b >= 200.0
-    if tail.sum() >= 2 and np.all(signal[tail] > 0):
+    if np.unique(b[tail]).size >= 2 and np.all(signal[tail] > 0):
         slope, intercept = np.polyfit(b[tail], np.log(signal[tail]), 1)
         D_init = float(np.clip(-slope, 0.2e-3, 3.5e-3))
         A = np.exp(intercept)
         f_init = float(np.clip(1.0 - A / s0_obs, 0.02, 0.5))
     else:
         D_init, f_init = 1.2e-3, 0.15
-    p0 = np.array([D_init * 1e3, 20.0, f_init], dtype=float)
-    p0 = np.clip(p0, _LB + 1e-6, _UB - 1e-6)
 
     s0_lb, s0_ub = 0.3 * s0_obs, 3.0 * s0_obs
-    lb = np.array([_LB[0], _LB[1], _LB[2], s0_lb], dtype=float)
-    ub = np.array([_UB[0], _UB[1], _UB[2], s0_ub], dtype=float)
-    eps_s0 = min(1e-9, 0.25 * (s0_ub - s0_lb))
-    p0 = np.append(p0, np.clip(s0_obs, s0_lb + eps_s0, s0_ub - eps_s0))
+    overlapping = bool(_LB[1] < _UB[0] and _LB[0] < min(_UB[0], _UB[1]) and _LB[1] < _UB[1])
+    if overlapping:
+        lo_d, hi_d = float(_LB[0]), float(min(_UB[0], _UB[1]))
+        lo_ds, hi_ds = float(_LB[1]), float(_UB[1])
+        d0 = float(np.clip(D_init * 1e3, lo_d, hi_d))
+        ds_lo0 = max(d0, lo_ds)
+        u0 = float(np.clip((20.0 - ds_lo0) / (hi_ds - ds_lo0), 0.0, 1.0)) if hi_ds > ds_lo0 else 0.0
+        f0 = float(np.clip(f_init, _LB[2], _UB[2]))
+        lb = np.array([lo_d, 0.0, _LB[2], s0_lb], dtype=float)
+        ub = np.array([hi_d, 1.0, _UB[2], s0_ub], dtype=float)
+        eps = np.minimum(1e-9, 0.25 * (ub - lb))
+        p0 = np.clip([d0, u0, f0, s0_obs], lb + eps, ub - eps)
 
-    def residuals(p):
-        D, Dstar, f, S0 = p[0] * 1e-3, p[1] * 1e-3, p[2], p[3]
-        return ivim_signal(b, D, Dstar, f, S0=S0) - signal
+        def _unpack(p):
+            d_e3 = float(p[0])
+            ds_lo = max(d_e3, lo_ds)
+            ds_e3 = max(min(ds_lo + float(p[1]) * (hi_ds - ds_lo), hi_ds), d_e3)
+            return d_e3 * 1e-3, ds_e3 * 1e-3, float(p[2]), float(p[3])
 
-    sol = least_squares(
-        residuals,
-        p0,
-        bounds=(lb, ub),
-        method="trf",
-        x_scale=[1.0, 30.0, 0.2, 1.0],
-        max_nfev=2000,
-    )
-    D, Dstar, f, S0 = sol.x[0] * 1e-3, sol.x[1] * 1e-3, sol.x[2], sol.x[3]
+        def residuals(p):
+            D, Dstar, f, S0 = _unpack(p)
+            return ivim_signal(b, D, Dstar, f, S0=S0) - signal
+
+        sol = least_squares(
+            residuals,
+            p0,
+            bounds=(lb, ub),
+            method="trf",
+            x_scale=[1.0, 0.1, 0.2, 1.0],
+            max_nfev=2000,
+        )
+        D, Dstar, f, S0 = _unpack(sol.x)
+    else:
+        p0 = np.array([D_init * 1e3, 20.0, f_init], dtype=float)
+        p0 = np.clip(p0, _LB + 1e-6, _UB - 1e-6)
+        lb = np.array([_LB[0], _LB[1], _LB[2], s0_lb], dtype=float)
+        ub = np.array([_UB[0], _UB[1], _UB[2], s0_ub], dtype=float)
+        eps_s0 = min(1e-9, 0.25 * (s0_ub - s0_lb))
+        p0 = np.append(p0, np.clip(s0_obs, s0_lb + eps_s0, s0_ub - eps_s0))
+
+        def residuals(p):
+            D, Dstar, f, S0 = p[0] * 1e-3, p[1] * 1e-3, p[2], p[3]
+            return ivim_signal(b, D, Dstar, f, S0=S0) - signal
+
+        sol = least_squares(
+            residuals,
+            p0,
+            bounds=(lb, ub),
+            method="trf",
+            x_scale=[1.0, 30.0, 0.2, 1.0],
+            max_nfev=2000,
+        )
+        D, Dstar, f, S0 = sol.x[0] * 1e-3, sol.x[1] * 1e-3, sol.x[2], sol.x[3]
     out = {"D": float(D), "Dstar": float(Dstar), "f": float(f)}
     if return_s0:
         out["S0"] = float(S0)
