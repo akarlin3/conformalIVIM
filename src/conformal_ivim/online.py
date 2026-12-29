@@ -491,6 +491,9 @@ class AdaptiveConformalIVIM:
         self.n_error_steps_ += 1
         self.cum_error_ = self.cum_error_ + (err_t - self.alpha)
 
+        # Decay surrogate shift offset once true ground-truth labels arrive
+        self.shift_offset_ = 0.5 * self.shift_offset_
+
         if self.method == "aci":
             # Gibbs & Candès (2021): alpha_{t+1} = alpha_t + gamma * (alpha - err_t)
             alpha_next = self.alpha_t_ + self.gamma * (self.alpha - err_t)
@@ -517,8 +520,6 @@ class AdaptiveConformalIVIM:
             )
             scorecaster_q = self.ema_score_q_ + self.kd * self.ema_score_trend_
             self.prev_score_q_ = emp_score_q.copy()
-            # Decay surrogate shift offset once true ground-truth labels arrive
-            self.shift_offset_ = 0.5 * self.shift_offset_
 
             # Signed CQR scores can be arbitrarily negative when the base quantile band
             # is conservative; predict_interval guards against crossing.

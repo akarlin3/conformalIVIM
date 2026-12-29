@@ -245,6 +245,35 @@ def test_update_from_shift_score_uses_explicit_monitor_cal_maha():
     assert np.isclose(rec_rep["maha_excess"], expected_maha_excess, rtol=1e-10, atol=1e-12)
 
 
+def test_aci_decays_shift_offset_after_labeled_updates():
+    rng = _pcg_rng(311)
+    X_train, Y_train = _sample_fraction(rng, 120, snr=35.0)
+    X_cal, Y_cal = _sample_fraction(rng, 100, snr=35.0)
+    X_t, Y_t = _sample_fraction(rng, 60, snr=35.0)
+
+    aci = AdaptiveConformalIVIM(
+        estimator=_FastBiasedPointEstimator(),
+        base_method="split",
+        alpha=0.10,
+        method="aci",
+        gamma=0.06,
+        shift_gain=0.05,
+        random_state=17,
+    ).fit_calibrate(X_train, Y_train, X_cal, Y_cal, fit_monitor=False)
+
+    aci.update_from_shift_score(5.0)
+    initial_offset = aci.shift_offset_.copy()
+    assert np.all(initial_offset > 0.0)
+
+    aci.update(X_t, Y_t)
+    np.testing.assert_allclose(aci.shift_offset_, 0.5 * initial_offset, rtol=1e-12)
+
+    for _ in range(19):
+        aci.update(X_t, Y_t)
+    np.testing.assert_allclose(aci.shift_offset_, initial_offset * (0.5**20), rtol=1e-12)
+    assert np.all(aci.shift_offset_ < initial_offset * 1e-5)
+
+
 def test_voxel_ood_detector_finite_sample_fpr_and_corruption_power():
     rng = _pcg_rng(404)
     X_train, Y_train = _sample_fraction(rng, 160, snr=32.0)
