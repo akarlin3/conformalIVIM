@@ -8,6 +8,7 @@ from conformal_ivim.estimators import (
     fit_nlls,
     fit_nlls_batch,
     fit_varpro_2d_batch,
+    nlls_fit_and_noise,
 )
 from conformal_ivim.forward import (
     CLINICAL_B,
@@ -141,3 +142,43 @@ def test_fit_nlls_validates_signal_b_shapes_and_tail_rank():
     est = fit_nlls(sig_dup, b_dup)
     assert np.isfinite(est["D"]) and np.isfinite(est["Dstar"]) and np.isfinite(est["f"])
     assert est["Dstar"] >= est["D"] - 1e-12
+
+
+def test_fit_varpro_2d_batch_scales_s0_isolates_bad_rows_and_nlls_dof():
+    b_flat = np.tile(CLINICAL_B, 2)
+    te_flat = np.repeat(np.array([45.0, 90.0]), len(CLINICAL_B))
+    sig_ok = ivim_signal_2d(
+        b_flat,
+        te_flat,
+        D=1.0e-3,
+        Dstar=25.0e-3,
+        f=0.20,
+        S0=500.0,
+        T2_tissue=50.0,
+        T2_blood=150.0,
+    )
+    sig_nan = sig_ok.copy()
+    sig_nan[0] = np.nan
+    sig_zero = np.zeros_like(sig_ok)
+    batch = np.stack([sig_ok, sig_nan, sig_zero], axis=0)
+
+    theta_hat, s0_hat, sigma_hat, snr_hat = fit_varpro_2d_batch(batch, b_flat, te_flat)
+    assert np.allclose(theta_hat[0], [1.0e-3, 25.0e-3, 0.20], rtol=0.05, atol=1e-4)
+    assert s0_hat[0] == pytest.approx(500.0, rel=0.03)
+    assert sigma_hat[0] < 1.0
+    assert np.isfinite(snr_hat[0])
+    assert np.all(np.isnan(theta_hat[1:]))
+    assert np.all(np.isnan(s0_hat[1:]))
+    assert np.all(np.isnan(sigma_hat[1:]))
+    assert np.all(np.isnan(snr_hat[1:]))
+
+    # nlls_fit_and_noise uses residual DOF = max(M - 4, 1) rather than ddof=0 mean-centered std
+    b_short = np.array([0.0, 20.0, 50.0, 150.0, 400.0, 800.0])
+    clean = ivim_signal(b_short, D=1.2e-3, Dstar=30.0e-3, f=0.20, S0=1.0)
+    resid = np.array([0.02, -0.02, 0.015, -0.015, 0.01, -0.01])
+    noisy = clean + resid
+    theta_n, s0_n, sigma_n = nlls_fit_and_noise(noisy[None, :], b_short)
+    model_n = ivim_signal(b_short, *theta_n[0], S0=s0_n[0])
+    expected_sigma = max(float(np.sqrt(np.sum((noisy - model_n) ** 2) / (b_short.size - 4))), 1e-3)
+    assert sigma_n[0] == pytest.approx(expected_sigma, rel=1e-12)
+
