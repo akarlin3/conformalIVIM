@@ -163,7 +163,9 @@ def nlls_fit_and_noise(
         theta[i] = (e["D"], e["Dstar"], e["f"])
         s0[i] = e["S0"]
         model = ivim_signal(b, e["D"], e["Dstar"], e["f"], S0=e["S0"])
-        sigma[i] = max(float(np.std(s - model)), 1e-3)
+        dof = max(b.size - 4, 1)
+        resid_sd = float(np.sqrt(np.sum((s - model) ** 2) / dof))
+        sigma[i] = max(resid_sd, 1e-3) if np.isfinite(resid_sd) else float("nan")
     return theta, s0, sigma
 
 
@@ -190,11 +192,35 @@ def fit_varpro_2d_batch(
     w_t = np.exp(-te_flat / float(T2_tissue))
     te_min = np.min(te_flat)
 
+    theta_out = np.full((N, 3), np.nan, dtype=float)
+    s0_out = np.full(N, np.nan, dtype=float)
+    sigma_out = np.full(N, np.nan, dtype=float)
+    snr_out = np.full(N, np.nan, dtype=float)
+
+    finite_row = np.all(np.isfinite(signals), axis=1)
+    sig_max = np.max(np.where(finite_row[:, None], signals, 0.0), axis=1)
+    valid = finite_row & np.isfinite(sig_max) & (sig_max > 0.0)
+    if not np.any(valid):
+        return theta_out, s0_out, sigma_out, snr_out
+
+    scales = sig_max[valid]
+    sig_norm = signals[valid] / scales[:, None]
+    Nv = sig_norm.shape[0]
+
+    # Scale normalized amplitude/S0 bounds by T2 attenuation at shortest TE so arbitrary S0 works
+    w_te_min_t = float(np.exp(-te_min / float(T2_tissue)))
+    w_te_min_b = float(np.exp(-te_min / float(T2_blood)))
+    w_lo = min(w_te_min_t, w_te_min_b)
+    w_hi = max(w_te_min_t, w_te_min_b)
+    ab_lo, ab_hi = 0.02 / w_hi, 0.55 / w_lo
+    at_lo, at_hi = 0.45 / w_hi, 1.40 / w_lo
+    s0_lo, s0_hi = 0.4 / w_hi, 1.8 / w_lo
+
     hi = (b_flat >= 200.0) & (te_flat == te_min)
     if int(np.sum(hi)) >= 2:
         b_hi = b_flat[hi]
         wt_hi = w_t[hi]
-        y_hi = np.log(np.clip(signals[:, hi] / wt_hi[None, :], 1e-3, None))
+        y_hi = np.log(np.clip(sig_norm[:, hi] / wt_hi[None, :], 1e-3, None))
         bm = b_hi.mean()
         D0 = -np.sum(
             (b_hi[None, :] - bm) * (y_hi - y_hi.mean(axis=1, keepdims=True)),
@@ -202,39 +228,39 @@ def fit_varpro_2d_batch(
         ) / (np.sum((b_hi - bm) ** 2) + 1e-12)
         D0 = np.clip(D0, 0.4e-3, 2.6e-3)
     else:
-        D0 = np.full(N, 1.2e-3, dtype=float)
+        D0 = np.full(Nv, 1.2e-3, dtype=float)
 
     phi_t = w_t[None, :] * np.exp(-b_flat[None, :] * D0[:, None])
     dstar_grid = np.linspace(5.0e-3, 105.0e-3, 45)
-    best_rss = np.full(N, np.inf)
-    best_ds = np.full(N, 30.0e-3)
-    best_Ab = np.full(N, 0.15)
-    best_At = np.full(N, 0.85)
+    best_rss = np.full(Nv, np.inf)
+    best_ds = np.full(Nv, 30.0e-3)
+    best_Ab = np.full(Nv, 0.15 / w_hi)
+    best_At = np.full(Nv, 0.85 / w_hi)
 
     Stt = np.sum(phi_t * phi_t, axis=1)
-    Sty = np.sum(phi_t * signals, axis=1)
+    Sty = np.sum(phi_t * sig_norm, axis=1)
     for ds in dstar_grid:
         phi_b = w_b * np.exp(-b_flat * ds)
         Sbb = float(np.sum(phi_b * phi_b))
         Sbt = np.sum(phi_t * phi_b[None, :], axis=1)
-        Sby = signals @ phi_b
+        Sby = sig_norm @ phi_b
         det = np.clip(Sbb * Stt - Sbt * Sbt, 1e-10, None)
-        Ab = np.clip((Stt * Sby - Sbt * Sty) / det, 0.02, 0.55)
-        At = np.clip((Sty - Sbt * Ab) / np.clip(Stt, 1e-10, None), 0.45, 1.40)
+        Ab = np.clip((Stt * Sby - Sbt * Sty) / det, ab_lo, ab_hi)
+        At = np.clip((Sty - Sbt * Ab) / np.clip(Stt, 1e-10, None), at_lo, at_hi)
         pred = Ab[:, None] * phi_b[None, :] + At[:, None] * phi_t
-        rss = np.sum((signals - pred) ** 2, axis=1)
+        rss = np.sum((sig_norm - pred) ** 2, axis=1)
         mask = rss < best_rss
         best_rss = np.where(mask, rss, best_rss)
         best_ds = np.where(mask, ds, best_ds)
         best_Ab = np.where(mask, Ab, best_Ab)
         best_At = np.where(mask, At, best_At)
 
-    S0_0 = np.clip(best_Ab + best_At, 0.5, 1.6)
+    S0_0 = np.clip(best_Ab + best_At, 0.5 / w_hi, 1.6 / w_lo)
     f0 = np.clip(best_Ab / S0_0, 0.02, 0.45)
     theta = np.column_stack([D0, best_ds, f0, S0_0])
 
-    lo_b = np.array([0.2e-3, 4.0e-3, 0.01, 0.4])
-    hi_b = np.array([3.5e-3, 120.0e-3, 0.50, 1.8])
+    lo_b = np.array([0.2e-3, 4.0e-3, 0.01, s0_lo])
+    hi_b = np.array([3.5e-3, 120.0e-3, 0.50, s0_hi])
     bb = b_flat[None, :]
     wb = w_b[None, :]
     wt = w_t[None, :]
@@ -245,7 +271,7 @@ def fit_varpro_2d_batch(
         ed = wt * np.exp(-bb * D)
         eds = wb * np.exp(-bb * Ds)
         pred = S0 * (f * eds + (1.0 - f) * ed)
-        res = signals - pred
+        res = sig_norm - pred
         J = np.stack(
             [
                 S0 * (1.0 - f) * (-bb) * ed,
@@ -261,7 +287,15 @@ def fit_varpro_2d_batch(
         try:
             step = np.linalg.solve(H, JTr[..., None])[..., 0]
         except np.linalg.LinAlgError:
-            break
+            step = np.zeros_like(theta)
+            for i in range(Nv):
+                if np.all(np.isfinite(H[i])) and np.all(np.isfinite(JTr[i])):
+                    try:
+                        cand = np.linalg.solve(H[i], JTr[i])
+                        if np.all(np.isfinite(cand)):
+                            step[i] = cand
+                    except np.linalg.LinAlgError:
+                        pass
         theta_new = np.clip(theta + 0.6 * step, lo_b, hi_b)
         theta_new[:, 1] = np.maximum(theta_new[:, 1], theta_new[:, 0] * 1.5)
         D2, Ds2, f2, S02 = (
@@ -273,18 +307,23 @@ def fit_varpro_2d_batch(
         pred2 = S02 * (
             f2 * wb * np.exp(-bb * Ds2) + (1.0 - f2) * wt * np.exp(-bb * D2)
         )
-        improve = np.sum((signals - pred2) ** 2, axis=1) <= np.sum(res ** 2, axis=1)
+        improve = np.sum((sig_norm - pred2) ** 2, axis=1) <= np.sum(res ** 2, axis=1)
         theta = np.where(improve[:, None], theta_new, theta)
 
     D, Ds, f, S0 = theta[:, 0:1], theta[:, 1:2], theta[:, 2:3], theta[:, 3:4]
     pred = S0 * (f * wb * np.exp(-bb * Ds) + (1.0 - f) * wt * np.exp(-bb * D))
     dof = max(M - 4, 1)
-    sigma_hat = np.sqrt(np.sum((signals - pred) ** 2, axis=1) / dof)
+    s0_v = theta[:, 3] * scales
+    sigma_v = np.sqrt(np.sum((sig_norm - pred) ** 2, axis=1) / dof) * scales
     s_ref_hat = ivim_reference_signal_2d(
-        te_min, theta[:, 2], S0=theta[:, 3], T2_tissue=T2_tissue, T2_blood=T2_blood
+        te_min, theta[:, 2], S0=s0_v, T2_tissue=T2_tissue, T2_blood=T2_blood
     )
-    snr_hat = s_ref_hat / np.clip(sigma_hat, 1e-6, None)
-    return theta[:, :3], theta[:, 3], sigma_hat, snr_hat
+    snr_v = s_ref_hat / np.clip(sigma_v, 1e-6, None)
+    theta_out[valid] = theta[:, :3]
+    s0_out[valid] = s0_v
+    sigma_out[valid] = sigma_v
+    snr_out[valid] = snr_v
+    return theta_out, s0_out, sigma_out, snr_out
 
 
 class NLLSEstimator:
